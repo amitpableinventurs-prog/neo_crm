@@ -36,10 +36,9 @@ Neonage CRM uses a clean, low-cost two-tier web architecture with **zero LLM/AI 
    ```bash
    cp .env.example .env
    ```
-3. Verify TypeScript, Firestore rules, and automated tests:
+3. Verify TypeScript and automated tests (the tests also check that the server can read the field validators in `firestore.rules`, which it enforces on every write):
    ```bash
    npm run lint
-   npx eslint firestore.rules
    npm test
    ```
 4. Start the full-stack development server (Express + Vite middleware on port `3000`):
@@ -98,7 +97,6 @@ See `/PRODUCTION_PILOT_CHECKLIST.md` and `/DEPLOYMENT_AND_BACKUP_GUIDE.md` for t
 1. Validate code, rules, and tests before publishing:
    ```bash
    npm run lint
-   npx eslint firestore.rules
    npm test
    npm run build
    ```
