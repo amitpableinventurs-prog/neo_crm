@@ -2117,7 +2117,10 @@ export async function createLead(
     assignedToUid,
     assignedToName,
     nextFollowUpAt: clampString(normalizedNextFollowUp, 40),
-    lastContactedAt: clampString(input.lastContactedAt || '', 40),
+    lastContactedAt: clampString(
+      input.lastContactedAt ? normalizeDueAtToIsoUtc(input.lastContactedAt, timezone) || input.lastContactedAt : '',
+      40
+    ),
     notesSummary: clampString(input.notesSummary || '', 1000),
     lostReason: clampString(input.lostReason || '', 300),
     status: resolvedStatus,
@@ -2392,7 +2395,12 @@ export async function updateLeadFields(
     payload.nextFollowUpAt = clampString(normalized, 40);
   }
   if (updates.lastContactedAt !== undefined) {
-    payload.lastContactedAt = clampString(updates.lastContactedAt, 40);
+    payload.lastContactedAt = clampString(
+      updates.lastContactedAt
+        ? normalizeDueAtToIsoUtc(updates.lastContactedAt, timezone) || updates.lastContactedAt
+        : '',
+      40
+    );
   }
   if (updates.notesSummary !== undefined) {
     payload.notesSummary = clampString(updates.notesSummary, 1000);
@@ -2991,7 +2999,8 @@ export async function addLeadInteraction(params: {
       params.channel === 'meeting'
     ) {
       await updateDoc(doc(db, 'companies', params.companyId, 'leads', params.leadId), {
-        lastContactedAt: new Date().toISOString().slice(0, 16),
+        // Full UTC ISO string: a bare "YYYY-MM-DDTHH:mm" would be read as company-local time.
+        lastContactedAt: new Date().toISOString(),
         updatedAt: serverTimestamp(),
       });
     }
