@@ -55,7 +55,8 @@ export type LeadSortField =
   | 'createdAt'
   | 'expectedDealValue'
   | 'nextFollowUpAt'
-  | 'fullName';
+  | 'fullName'
+  | 'smartScore';
 export type SortDirection = 'asc' | 'desc';
 export type LeadStatusFilter = 'all' | 'open' | 'won' | 'lost';
 

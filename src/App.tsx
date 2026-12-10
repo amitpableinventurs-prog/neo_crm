@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SmartPrioritiesPanel } from './components/SmartPrioritiesPanel';
 import { Activity, Building2, Clock, KeyRound, LogOut, MapPin, Plus, UserCircle2 } from 'lucide-react';
 import { ChangePasswordModal } from './components/PasswordTools';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -461,6 +462,14 @@ function CompanyWorkspace({
               </div>
             </div>
           )}
+
+          <SmartPrioritiesPanel
+            company={company}
+            role={membership.role}
+            leads={leads}
+            followUps={followUps}
+            onOpenLead={handleInspectLead}
+          />
 
           <DashboardView
             company={company}

@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { SmartInsightsCard } from './SmartInsightsCard';
+import type { LeadScore } from '../lib/smartInsights';
 import {
   Archive,
   ArrowLeft,
@@ -73,6 +75,8 @@ interface LeadDetailPageProps {
   lead: Lead;
   members: CompanyMember[];
   followUps: FollowUp[];
+  /** Score from the leads list, so both views show the same number. */
+  smartScore?: LeadScore;
   onBack: () => void;
   onEditLead: (lead: Lead) => void;
   onDeleted: () => void;
@@ -89,6 +93,7 @@ export function LeadDetailPage({
   lead,
   members,
   followUps,
+  smartScore,
   onBack,
   onEditLead,
   onDeleted,
@@ -628,6 +633,16 @@ export function LeadDetailPage({
           </div>
         </div>
       </div>
+
+      {/* Smart score, next best action and message draft */}
+      <SmartInsightsCard
+        company={company}
+        lead={lead}
+        followUps={leadFollowUps}
+        interactionCount={communicationNotes.length}
+        senderName={currentUserName}
+        score={smartScore}
+      />
 
       {/* Main Two-Column Content */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

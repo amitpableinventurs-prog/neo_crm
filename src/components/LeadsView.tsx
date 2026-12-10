@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { scoreLead, scoreLeads } from '../lib/smartInsights';
+import { LeadScoreBadge } from './SmartInsightsCard';
 import type { DocumentData, QueryDocumentSnapshot } from '../lib/db/firestore';
 import {
   Archive,
@@ -318,9 +320,25 @@ export function LeadsView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageIndex, pageSize, sortBy, sortDir, hasClientFilter, refreshNonce, leads.length]);
 
-  const filteredLeads = useMemo(
+  // Smart score for every lead in memory (one shared median deal value per company).
+  const smartScores = useMemo(
     () =>
-      filterAndSortLeads(
+      scoreLeads(leads, {
+        timezone: company.timezone || 'Asia/Kolkata',
+        pipelineStages: company.pipelineStages,
+        followUps,
+      }),
+    [leads, company.timezone, company.pipelineStages, followUps]
+  );
+  const smartScoreOf = useCallback(
+    (lead: Lead) =>
+      smartScores.get(lead.id) ||
+      scoreLead(lead, { timezone: company.timezone || 'Asia/Kolkata', pipelineStages: company.pipelineStages, followUps }),
+    [smartScores, company.timezone, company.pipelineStages, followUps]
+  );
+
+  const filteredLeads = useMemo(() => {
+    const list = filterAndSortLeads(
         leads,
         {
           search,
@@ -337,8 +355,11 @@ export function LeadsView({
         },
         sortBy,
         sortDir
-      ),
-    [
+      );
+    if (sortBy !== 'smartScore') return list;
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return list.sort((a, b) => (smartScoreOf(a).score - smartScoreOf(b).score) * dir);
+  }, [
       leads,
       search,
       showArchived,
@@ -353,8 +374,8 @@ export function LeadsView({
       followUpFilter,
       sortBy,
       sortDir,
-    ]
-  );
+      smartScoreOf,
+    ]);
 
   const totalFilteredPages = Math.max(1, Math.ceil(filteredLeads.length / pageSize));
   const displayedLeads = useMemo(() => {
@@ -718,6 +739,7 @@ export function LeadsView({
           lead={activeLead}
           members={members}
           followUps={followUps}
+          smartScore={smartScoreOf(activeLead)}
           onBack={() => {
             setDetailLeadId(null);
             onClearSelectedLead?.();
@@ -923,6 +945,7 @@ export function LeadsView({
                 <option value="expectedDealValue">Expected Deal Value</option>
                 <option value="nextFollowUpAt">Next Follow-up</option>
                 <option value="fullName">Customer Name</option>
+                <option value="smartScore">Smart Score</option>
               </select>
               <button
                 type="button"
@@ -1367,8 +1390,9 @@ export function LeadsView({
                           onClick={() => setDetailLeadId(lead.id)}
                           className="text-left group"
                         >
-                          <p className="text-sm font-medium text-[#142A48] group-hover:underline">
-                            {lead.fullName}
+                          <p className="text-sm font-medium text-[#142A48] group-hover:underline flex items-center gap-1.5">
+                            <span>{lead.fullName}</span>
+                            <LeadScoreBadge score={smartScoreOf(lead)} />
                           </p>
                           <p className="text-[11px] text-slate-500 mt-0.5">
                             {lead.productInterest || lead.companyOrOrg || lead.source}
