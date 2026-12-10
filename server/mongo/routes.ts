@@ -6,6 +6,7 @@
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
 import { createRateLimitMiddleware } from '../rateLimiter.ts';
 import { AccessContext, canRead, canWrite } from './accessPolicy.ts';
+import { dataRules } from './dataRules.ts';
 import { getStoredFile, saveUploadedFile } from './files.ts';
 import {
   bearerToken,
@@ -78,6 +79,8 @@ export function createLocalBackendRouter(options: {
   isBootstrapSuperAdminEmail: (email: string) => boolean;
 }): Router {
   const router = express.Router();
+  // Loads the field validators from firestore.rules; throws at startup if they cannot be read.
+  const rules = dataRules();
   // Only parse bodies for our own routes; webhook routes rely on the global raw-body parser.
   router.use(['/auth', '/db'], express.json({ limit: '15mb' }));
 
@@ -309,12 +312,17 @@ export function createLocalBackendRouter(options: {
       await commitWrites(
         (req.body?.writes || []) as WriteOp[],
         (req.body?.preconditions || []) as Precondition[],
-        (path, before, after) => canWrite(ctx, path, before, after)
+        async (path, before, after) => {
+          if (!(await canWrite(ctx, path, before, after))) return false;
+          const problem = rules.check(path, before, after);
+          if (problem) throw new StoreError('permission-denied', `Invalid data for ${path}: ${problem}`);
+          return true;
+        }
       );
       res.json({ ok: true });
     } catch (err) {
       if (err instanceof StoreError && err.code === 'permission-denied') {
-        console.warn(`[access] denied write by ${req.localUser!.email}: ${err.message}`);
+        console.warn(`[access] denied write by ${req.localUser!.email}: ${err.message}`.slice(0, 600));
       }
       sendStoreError(res, err);
     }

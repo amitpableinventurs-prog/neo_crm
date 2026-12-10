@@ -2,9 +2,8 @@
  * Server-side access policy for the MongoDB document API.
  *
  * Re-implements the access model of the original firestore.rules: who may read and write each
- * path. Field-level payload validation still happens in the client service layer. The policy
- * does restrict which company fields each role may change, so no role can raise its own
- * privileges.
+ * path. The policy also restricts which company fields each role may change, so no role can
+ * raise its own privileges. Field contents are checked afterwards by dataRules.ts.
  *
  * Roles inside a company: client_admin > sales_manager > sales_executive.
  * Super Admin: platform data only. No default access to a company's leads or workforce data.
