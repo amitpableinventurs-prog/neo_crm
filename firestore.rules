@@ -1,0 +1,2731 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Primitives & Hardened Identity Helpers (Static validation — 0 DB reads)
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCompanyId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHexColor(color) {
+      return color is string && color.size() == 7 && color.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    function isValidEmailStr(email) {
+      return email is string && email.size() >= 3 && email.size() <= 160 && email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isSafeLogoUrl(url) {
+      return url is string && url.size() <= 1000 && (
+        url == '' ||
+        url.matches('^https://.*') ||
+        url.matches('^/src/assets/images/[a-zA-Z0-9_\\-\\.]+$')
+      );
+    }
+
+    function callerEmailLower() {
+      return request.auth != null && request.auth.token.email is string
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    function isValidImageMime(mime) {
+      return mime in ['', 'image/png', 'image/jpeg', 'image/webp'];
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // =========================================================================
+    // Platform & Tenant Membership Helpers (Relational DB reads)
+    // =========================================================================
+    function isBootstrappedSuperAdmin() {
+      return isVerified() &&
+        callerEmailLower() in [
+          'amit.port@gmail.com',
+          'amitdasdn1@gmail.com',
+          'pable.amit74@gmail.com'
+        ];
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/platformAdmins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/platformAdmins/$(request.auth.uid)).data.active == true
+      );
+    }
+
+    function isCompanyActive(companyId) {
+      return exists(/databases/$(database)/documents/companies/$(companyId)) &&
+        get(/databases/$(database)/documents/companies/$(companyId)).data.status == 'active' &&
+        get(/databases/$(database)/documents/companies/$(companyId)).data.subscriptionStatus != 'suspended' &&
+        get(/databases/$(database)/documents/companies/$(companyId)).data.subscriptionStatus != 'expired';
+    }
+
+    function hasMemberDoc(companyId, uid) {
+      return exists(/databases/$(database)/documents/companies/$(companyId)/members/$(uid));
+    }
+
+    function getMemberDoc(companyId, uid) {
+      return get(/databases/$(database)/documents/companies/$(companyId)/members/$(uid)).data;
+    }
+
+    function hasActiveUserMembership(companyId) {
+      return exists(/databases/$(database)/documents/userMemberships/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/userMemberships/$(request.auth.uid)).data.status == 'active' &&
+        get(/databases/$(database)/documents/userMemberships/$(request.auth.uid)).data.companyId == companyId;
+    }
+
+    function getUserMembershipRole(companyId) {
+      return hasActiveUserMembership(companyId)
+        ? get(/databases/$(database)/documents/userMemberships/$(request.auth.uid)).data.role
+        : '';
+    }
+
+    function isDesignatedCompanyAdminEmail(companyId) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/companies/$(companyId)) &&
+        get(/databases/$(database)/documents/companies/$(companyId)).data.adminEmail.lower() == callerEmailLower();
+    }
+
+    function isActiveCompanyMember(companyId) {
+      return isVerified() &&
+        isCompanyActive(companyId) && (
+          isDesignatedCompanyAdminEmail(companyId) || (
+            hasMemberDoc(companyId, request.auth.uid)
+              ? (
+                  getMemberDoc(companyId, request.auth.uid).status == 'active' &&
+                  getMemberDoc(companyId, request.auth.uid).companyId == companyId
+                )
+              : hasActiveUserMembership(companyId)
+          )
+        );
+    }
+
+    function isCompanyAdmin(companyId) {
+      return isActiveCompanyMember(companyId) && (
+        isDesignatedCompanyAdminEmail(companyId) || (
+          hasMemberDoc(companyId, request.auth.uid)
+            ? getMemberDoc(companyId, request.auth.uid).role == 'client_admin'
+            : getUserMembershipRole(companyId) == 'client_admin'
+        )
+      );
+    }
+
+    // Allows verified Client Administrators read-only access to export preserved
+    // company records even if the company workspace is suspended or expired.
+    // Never permits writes, never permits non-admin roles, never permits Super Admin.
+    function isCompanyAdminReadOnlyExport(companyId) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/companies/$(companyId)) && (
+          isDesignatedCompanyAdminEmail(companyId) || (
+            hasMemberDoc(companyId, request.auth.uid)
+              ? (
+                  getMemberDoc(companyId, request.auth.uid).status == 'active' &&
+                  getMemberDoc(companyId, request.auth.uid).companyId == companyId &&
+                  getMemberDoc(companyId, request.auth.uid).role == 'client_admin'
+                )
+              : (getUserMembershipRole(companyId) == 'client_admin')
+          )
+        );
+    }
+
+    function isCompanyAdminOrManager(companyId) {
+      return isActiveCompanyMember(companyId) && (
+        isDesignatedCompanyAdminEmail(companyId) || (
+          hasMemberDoc(companyId, request.auth.uid)
+            ? getMemberDoc(companyId, request.auth.uid).role in ['client_admin', 'sales_manager']
+            : getUserMembershipRole(companyId) in ['client_admin', 'sales_manager']
+        )
+      );
+    }
+
+    function isCompanyManager(companyId) {
+      return isActiveCompanyMember(companyId) && (
+        hasMemberDoc(companyId, request.auth.uid)
+          ? getMemberDoc(companyId, request.auth.uid).role == 'sales_manager'
+          : getUserMembershipRole(companyId) == 'sales_manager'
+      );
+    }
+
+    // O(1) per-query helper for companyInvites list queries (never reads resource.data in path)
+    function isCallerClientAdminOf(companyId) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/userMemberships/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/userMemberships/$(request.auth.uid)).data.status == 'active' &&
+        get(/databases/$(database)/documents/userMemberships/$(request.auth.uid)).data.role == 'client_admin' &&
+        get(/databases/$(database)/documents/userMemberships/$(request.auth.uid)).data.companyId == companyId;
+    }
+
+    function isExistingCompanyActive() {
+      return existing().status == 'active' &&
+        existing().subscriptionStatus != 'suspended' &&
+        existing().subscriptionStatus != 'expired';
+    }
+
+    function isExistingCompanyMember(companyId) {
+      return isVerified() &&
+        isExistingCompanyActive() && (
+          existing().adminEmail.lower() == callerEmailLower() || (
+            hasMemberDoc(companyId, request.auth.uid)
+              ? (
+                  getMemberDoc(companyId, request.auth.uid).status == 'active' &&
+                  getMemberDoc(companyId, request.auth.uid).companyId == companyId
+                )
+              : hasActiveUserMembership(companyId)
+          )
+        );
+    }
+
+    function isExistingCompanyAdmin(companyId) {
+      return isVerified() &&
+        isExistingCompanyActive() && (
+          existing().adminEmail.lower() == callerEmailLower() || (
+            hasMemberDoc(companyId, request.auth.uid)
+              ? (
+                  getMemberDoc(companyId, request.auth.uid).status == 'active' &&
+                  getMemberDoc(companyId, request.auth.uid).companyId == companyId &&
+                  getMemberDoc(companyId, request.auth.uid).role == 'client_admin'
+                )
+              : isCallerClientAdminOf(companyId)
+          )
+        );
+    }
+
+    function hasPendingMatchingInvite(inviteId, companyId, role) {
+      return isValidId(inviteId) &&
+        exists(/databases/$(database)/documents/companyInvites/$(inviteId)) &&
+        get(/databases/$(database)/documents/companyInvites/$(inviteId)).data.status == 'pending' &&
+        get(/databases/$(database)/documents/companyInvites/$(inviteId)).data.email.lower() == callerEmailLower() &&
+        get(/databases/$(database)/documents/companyInvites/$(inviteId)).data.companyId == companyId &&
+        get(/databases/$(database)/documents/companyInvites/$(inviteId)).data.role == role &&
+        getAfter(/databases/$(database)/documents/companyInvites/$(inviteId)).data.status == 'claimed';
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints (Called on EVERY create & update)
+    // =========================================================================
+    function isValidPlatformAdmin(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'active', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'active', 'createdAt']) &&
+        isValidId(data.uid) &&
+        isValidEmailStr(data.email) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.active is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserMembership(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'companyId', 'role', 'status', 'inviteId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'companyId', 'role', 'status', 'inviteId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidEmailStr(data.email) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        isValidCompanyId(data.companyId) &&
+        data.role in ['client_admin', 'sales_manager', 'sales_executive'] &&
+        data.status in ['active', 'inactive'] &&
+        data.inviteId is string && data.inviteId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCompanyInvite(data) {
+      return data.keys().hasAll(['inviteId', 'email', 'displayName', 'designation', 'companyId', 'role', 'status', 'invitedByUid', 'claimedByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'inviteId', 'email', 'displayName', 'designation', 'phone', 'joiningDate',
+          'companyId', 'companyName', 'role',
+          'employeeWorkType', 'employeeCode', 'reportingManagerUid', 'reportingManagerName',
+          'teamId', 'teamName', 'branchName',
+          'status', 'invitedByUid', 'claimedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.inviteId) &&
+        isValidEmailStr(data.email) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.designation is string && data.designation.size() <= 80 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
+        (!('joiningDate' in data) || (data.joiningDate is string && data.joiningDate.size() <= 32)) &&
+        isValidCompanyId(data.companyId) &&
+        (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 120)) &&
+        data.role in ['client_admin', 'sales_manager', 'sales_executive'] &&
+        (!('employeeWorkType' in data) || (data.employeeWorkType in ['office_sales', 'field_sales', 'hybrid_sales'])) &&
+        (!('employeeCode' in data) || (data.employeeCode is string && data.employeeCode.size() <= 40)) &&
+        (!('reportingManagerUid' in data) || (data.reportingManagerUid is string && data.reportingManagerUid.size() <= 128)) &&
+        (!('reportingManagerName' in data) || (data.reportingManagerName is string && data.reportingManagerName.size() <= 100)) &&
+        (!('teamId' in data) || (data.teamId is string && data.teamId.size() <= 128)) &&
+        (!('teamName' in data) || (data.teamName is string && data.teamName.size() <= 80)) &&
+        (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 80)) &&
+        data.status in ['pending', 'claimed', 'revoked'] &&
+        isValidId(data.invitedByUid) &&
+        data.claimedByUid is string && data.claimedByUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublicBranding(data) {
+      return data.keys().hasAll([
+          'companyId', 'name', 'logoUrl', 'faviconUrl',
+          'brandPrimaryColor', 'brandAccentColor', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'companyId', 'name', 'logoUrl', 'faviconUrl',
+          'logoBase64', 'logoMime', 'faviconBase64', 'faviconMime',
+          'brandPrimaryColor', 'brandAccentColor', 'updatedAt'
+        ]) &&
+        isValidCompanyId(data.companyId) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        isSafeLogoUrl(data.logoUrl) &&
+        isSafeLogoUrl(data.faviconUrl) &&
+        (!('logoBase64' in data) || (data.logoBase64 is string && data.logoBase64.size() <= 85000)) &&
+        (!('logoMime' in data) || isValidImageMime(data.logoMime)) &&
+        (!('faviconBase64' in data) || (data.faviconBase64 is string && data.faviconBase64.size() <= 35000)) &&
+        (!('faviconMime' in data) || isValidImageMime(data.faviconMime)) &&
+        isValidHexColor(data.brandPrimaryColor) &&
+        isValidHexColor(data.brandAccentColor) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBrandingAssets(data) {
+      return data.keys().hasAll([
+          'companyId', 'logoBase64', 'logoMime',
+          'faviconBase64', 'faviconMime', 'updatedByUid', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'companyId', 'logoBase64', 'logoMime',
+          'faviconBase64', 'faviconMime', 'updatedByUid', 'updatedAt'
+        ]) &&
+        isValidCompanyId(data.companyId) &&
+        data.logoBase64 is string && data.logoBase64.size() <= 85000 &&
+        isValidImageMime(data.logoMime) &&
+        data.faviconBase64 is string && data.faviconBase64.size() <= 35000 &&
+        isValidImageMime(data.faviconMime) &&
+        isValidId(data.updatedByUid) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCompany(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'industry', 'city', 'logoUrl',
+          'brandPrimaryColor', 'brandAccentColor', 'status',
+          'subscriptionStatus', 'planName', 'renewalDate',
+          'maxUsers', 'activeUserCount', 'leadCount', 'pipelineStages',
+          'adminEmail', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'industry', 'city',
+          'companyEmail', 'companyPhone', 'timezone', 'currency',
+          'logoUrl', 'faviconUrl',
+          'brandPrimaryColor', 'brandAccentColor', 'status',
+          'subscriptionStatus', 'planName', 'renewalDate',
+          'subscriptionStartDate', 'subscriptionExpiryDate', 'subscriptionAmountInr',
+          'paymentStatus', 'enabledIntegrations', 'workforceModuleEnabled', 'suspensionReason', 'suspendedAt',
+          'maxUsers', 'activeUserCount', 'leadCount', 'pipelineStages',
+          'hotFollowUpHours', 'warmFollowUpDays', 'coldFollowUpDays',
+          'dataRetentionDays', 'archivedLeadRetentionDays',
+          'adminEmail', 'adminName', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidCompanyId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.industry is string && data.industry.size() >= 2 && data.industry.size() <= 80 &&
+        data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+        (!('companyEmail' in data) || (data.companyEmail is string && data.companyEmail.size() <= 160)) &&
+        (!('companyPhone' in data) || (data.companyPhone is string && data.companyPhone.size() <= 32)) &&
+        (!('timezone' in data) || (data.timezone is string && data.timezone.size() >= 2 && data.timezone.size() <= 64)) &&
+        (!('currency' in data) || (data.currency in ['INR', 'USD', 'AED', 'GBP', 'EUR', 'SGD'])) &&
+        isSafeLogoUrl(data.logoUrl) &&
+        (!('faviconUrl' in data) || isSafeLogoUrl(data.faviconUrl)) &&
+        isValidHexColor(data.brandPrimaryColor) &&
+        isValidHexColor(data.brandAccentColor) &&
+        data.status in ['active', 'suspended'] &&
+        data.subscriptionStatus in ['trial', 'active', 'expiring_soon', 'expired', 'suspended', 'past_due'] &&
+        data.planName is string && data.planName.size() >= 2 && data.planName.size() <= 60 &&
+        data.renewalDate is string && data.renewalDate.size() <= 32 &&
+        (!('subscriptionStartDate' in data) || (data.subscriptionStartDate is string && data.subscriptionStartDate.size() <= 32)) &&
+        (!('subscriptionExpiryDate' in data) || (data.subscriptionExpiryDate is string && data.subscriptionExpiryDate.size() <= 32)) &&
+        (!('subscriptionAmountInr' in data) || (data.subscriptionAmountInr is number && data.subscriptionAmountInr >= 0 && data.subscriptionAmountInr <= 100000000)) &&
+        (!('paymentStatus' in data) || (data.paymentStatus in ['paid', 'pending', 'overdue', 'trial', 'waived'])) &&
+        (!('enabledIntegrations' in data) || (data.enabledIntegrations is list && data.enabledIntegrations.size() <= 10)) &&
+        (!('workforceModuleEnabled' in data) || data.workforceModuleEnabled is bool) &&
+        (!('suspensionReason' in data) || (data.suspensionReason is string && data.suspensionReason.size() <= 300)) &&
+        (!('suspendedAt' in data) || (data.suspendedAt is string && data.suspendedAt.size() <= 40)) &&
+        data.maxUsers is int && data.maxUsers >= 1 && data.maxUsers <= 500 &&
+        data.activeUserCount is int && data.activeUserCount >= 0 && data.activeUserCount <= 500 &&
+        data.leadCount is int && data.leadCount >= 0 && data.leadCount <= 100000 &&
+        data.pipelineStages is list &&
+        data.pipelineStages.size() >= 2 &&
+        data.pipelineStages.size() <= 12 &&
+        data.pipelineStages[0] is string && data.pipelineStages[0].size() >= 1 && data.pipelineStages[0].size() <= 60 &&
+        data.pipelineStages[1] is string && data.pipelineStages[1].size() >= 1 && data.pipelineStages[1].size() <= 60 &&
+        (!('hotFollowUpHours' in data) || (data.hotFollowUpHours is int && data.hotFollowUpHours >= 1 && data.hotFollowUpHours <= 168)) &&
+        (!('warmFollowUpDays' in data) || (data.warmFollowUpDays is int && data.warmFollowUpDays >= 1 && data.warmFollowUpDays <= 30)) &&
+        (!('coldFollowUpDays' in data) || (data.coldFollowUpDays is int && data.coldFollowUpDays >= 1 && data.coldFollowUpDays <= 60)) &&
+        (!('dataRetentionDays' in data) || (data.dataRetentionDays is int && data.dataRetentionDays >= 0 && data.dataRetentionDays <= 3650)) &&
+        (!('archivedLeadRetentionDays' in data) || (data.archivedLeadRetentionDays is int && data.archivedLeadRetentionDays >= 0 && data.archivedLeadRetentionDays <= 3650)) &&
+        isValidEmailStr(data.adminEmail) &&
+        (!('adminName' in data) || (data.adminName is string && data.adminName.size() <= 100)) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCompanyMember(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'uid', 'email', 'displayName',
+          'designation', 'phone', 'role', 'status',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'uid', 'email', 'displayName',
+          'designation', 'phone', 'joiningDate', 'role', 'status',
+          'employeeWorkType', 'employeeCode', 'reportingManagerUid', 'reportingManagerName',
+          'teamId', 'teamName', 'branchName',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidCompanyId(data.companyId) &&
+        data.uid is string && data.uid.size() <= 128 &&
+        isValidEmailStr(data.email) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.designation is string && data.designation.size() <= 80 &&
+        data.phone is string && data.phone.size() <= 32 &&
+        (!('joiningDate' in data) || (data.joiningDate is string && data.joiningDate.size() <= 32)) &&
+        data.role in ['client_admin', 'sales_manager', 'sales_executive'] &&
+        data.status in ['active', 'invited', 'inactive'] &&
+        (!('employeeWorkType' in data) || (data.employeeWorkType in ['office_sales', 'field_sales', 'hybrid_sales'])) &&
+        (!('employeeCode' in data) || (data.employeeCode is string && data.employeeCode.size() <= 40)) &&
+        (!('reportingManagerUid' in data) || (data.reportingManagerUid is string && data.reportingManagerUid.size() <= 128)) &&
+        (!('reportingManagerName' in data) || (data.reportingManagerName is string && data.reportingManagerName.size() <= 100)) &&
+        (!('teamId' in data) || (data.teamId is string && data.teamId.size() <= 128)) &&
+        (!('teamName' in data) || (data.teamName is string && data.teamName.size() <= 80)) &&
+        (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 80)) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCompanyAuditLog(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'actorUid', 'actorEmail', 'action',
+          'targetType', 'targetId', 'summary', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'actorUid', 'actorEmail', 'action',
+          'targetType', 'targetId', 'summary', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidCompanyId(data.companyId) &&
+        isValidId(data.actorUid) &&
+        isValidEmailStr(data.actorEmail) &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 100 &&
+        data.targetType in ['branding', 'pipeline', 'member', 'invite', 'settings', 'import', 'integration', 'privacy', 'workforce', 'attendance', 'field_visit'] &&
+        isValidId(data.targetId) &&
+        data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 400 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidLead(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'fullName', 'companyOrOrg', 'email', 'phone',
+          'source', 'stage', 'temperature', 'dealValueInr',
+          'assignedToUid', 'assignedToName', 'nextFollowUpAt',
+          'notesSummary', 'status', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'fullName', 'companyOrOrg', 'email', 'phone',
+          'alternatePhone', 'city', 'productInterest', 'source', 'campaignName',
+          'stage', 'lead_temperature', 'temperature',
+          'expectedDealValue', 'convertedDealValue', 'dealValueInr',
+          'assignedToUid', 'assignedToName', 'nextFollowUpAt', 'lastContactedAt',
+          'notesSummary', 'lostReason', 'status', 'isArchived', 'archivedAt',
+          'phoneNormalized', 'emailNormalized',
+          'optOutCall', 'optOutWhatsApp', 'optOutEmail', 'doNotContact',
+          'preferredChannel', 'followUpDateAgreed',
+          'metaLeadId', 'metaPageId', 'metaFormId', 'metaFormName',
+          'metaAdId', 'metaAdName', 'metaCampaignId', 'metaPlatform',
+          'googleLeadId', 'googleFormId', 'googleCampaignId', 'googleAdGroupId', 'googleCreativeId',
+          'utmSource', 'utmMedium', 'utmCampaign', 'utmContent', 'utmTerm', 'gclid',
+          'consentGiven', 'consentText',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidCompanyId(data.companyId) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.companyOrOrg is string && data.companyOrOrg.size() <= 120 &&
+        data.email is string && data.email.size() <= 160 &&
+        data.phone is string && data.phone.size() <= 32 &&
+        (!('alternatePhone' in data) || (data.alternatePhone is string && data.alternatePhone.size() <= 32)) &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
+        (!('productInterest' in data) || (data.productInterest is string && data.productInterest.size() <= 160)) &&
+        data.source in ['Meta Ads', 'Google Ads', 'Website', 'Walk-in', 'Referral', 'Phone Inquiry', 'Partner', 'Campaign', 'Other'] &&
+        (!('campaignName' in data) || (data.campaignName is string && data.campaignName.size() <= 120)) &&
+        data.stage is string && data.stage.size() >= 1 && data.stage.size() <= 60 &&
+        data.temperature in ['unclassified', 'cold', 'warm', 'hot'] &&
+        (!('lead_temperature' in data) || (data.lead_temperature in ['unclassified', 'cold', 'warm', 'hot'])) &&
+        data.dealValueInr is number && data.dealValueInr >= 0 && data.dealValueInr <= 1000000000 &&
+        (!('expectedDealValue' in data) || (data.expectedDealValue is number && data.expectedDealValue >= 0 && data.expectedDealValue <= 1000000000)) &&
+        (!('convertedDealValue' in data) || (data.convertedDealValue is number && data.convertedDealValue >= 0 && data.convertedDealValue <= 1000000000)) &&
+        isValidId(data.assignedToUid) &&
+        data.assignedToName is string && data.assignedToName.size() >= 1 && data.assignedToName.size() <= 100 &&
+        data.nextFollowUpAt is string && data.nextFollowUpAt.size() <= 40 &&
+        (!('lastContactedAt' in data) || (data.lastContactedAt is string && data.lastContactedAt.size() <= 40)) &&
+        data.notesSummary is string && data.notesSummary.size() <= 1000 &&
+        (!('lostReason' in data) || (data.lostReason is string && data.lostReason.size() <= 300)) &&
+        data.status in ['open', 'won', 'lost'] &&
+        (!('isArchived' in data) || data.isArchived is bool) &&
+        (!('archivedAt' in data) || (data.archivedAt is string && data.archivedAt.size() <= 40)) &&
+        (!('phoneNormalized' in data) || (data.phoneNormalized is string && data.phoneNormalized.size() <= 20)) &&
+        (!('emailNormalized' in data) || (data.emailNormalized is string && data.emailNormalized.size() <= 160)) &&
+        (!('optOutCall' in data) || data.optOutCall is bool) &&
+        (!('optOutWhatsApp' in data) || data.optOutWhatsApp is bool) &&
+        (!('optOutEmail' in data) || data.optOutEmail is bool) &&
+        (!('doNotContact' in data) || data.doNotContact is bool) &&
+        (!('preferredChannel' in data) || data.preferredChannel in ['any', 'call', 'whatsapp', 'email']) &&
+        (!('followUpDateAgreed' in data) || data.followUpDateAgreed is bool) &&
+        (!('metaLeadId' in data) || (data.metaLeadId is string && data.metaLeadId.size() <= 128)) &&
+        (!('metaPageId' in data) || (data.metaPageId is string && data.metaPageId.size() <= 64)) &&
+        (!('metaFormId' in data) || (data.metaFormId is string && data.metaFormId.size() <= 64)) &&
+        (!('metaFormName' in data) || (data.metaFormName is string && data.metaFormName.size() <= 160)) &&
+        (!('metaAdId' in data) || (data.metaAdId is string && data.metaAdId.size() <= 64)) &&
+        (!('metaAdName' in data) || (data.metaAdName is string && data.metaAdName.size() <= 160)) &&
+        (!('metaCampaignId' in data) || (data.metaCampaignId is string && data.metaCampaignId.size() <= 64)) &&
+        (!('metaPlatform' in data) || data.metaPlatform in ['facebook', 'instagram', 'unknown']) &&
+        (!('googleLeadId' in data) || (data.googleLeadId is string && data.googleLeadId.size() <= 128)) &&
+        (!('googleFormId' in data) || (data.googleFormId is string && data.googleFormId.size() <= 64)) &&
+        (!('googleCampaignId' in data) || (data.googleCampaignId is string && data.googleCampaignId.size() <= 64)) &&
+        (!('googleAdGroupId' in data) || (data.googleAdGroupId is string && data.googleAdGroupId.size() <= 64)) &&
+        (!('googleCreativeId' in data) || (data.googleCreativeId is string && data.googleCreativeId.size() <= 64)) &&
+        (!('utmSource' in data) || (data.utmSource is string && data.utmSource.size() <= 100)) &&
+        (!('utmMedium' in data) || (data.utmMedium is string && data.utmMedium.size() <= 100)) &&
+        (!('utmCampaign' in data) || (data.utmCampaign is string && data.utmCampaign.size() <= 120)) &&
+        (!('utmContent' in data) || (data.utmContent is string && data.utmContent.size() <= 120)) &&
+        (!('utmTerm' in data) || (data.utmTerm is string && data.utmTerm.size() <= 120)) &&
+        (!('gclid' in data) || (data.gclid is string && data.gclid.size() <= 150)) &&
+        (!('consentGiven' in data) || data.consentGiven is bool) &&
+        (!('consentText' in data) || (data.consentText is string && data.consentText.size() <= 300)) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInteraction(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'leadId', 'leadAssigneeUid', 'channel',
+          'summary', 'outcome', 'authorUid', 'authorName', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'leadId', 'leadAssigneeUid', 'channel',
+          'summary', 'outcome', 'authorUid', 'authorName', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidCompanyId(data.companyId) &&
+        isValidId(data.leadId) &&
+        isValidId(data.leadAssigneeUid) &&
+        data.channel in ['call', 'meeting', 'email', 'whatsapp', 'note', 'activity'] &&
+        data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 2000 &&
+        data.outcome is string && data.outcome.size() <= 120 &&
+        isValidId(data.authorUid) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFollowUp(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'leadId', 'leadName', 'assignedToUid',
+          'assignedToName', 'dueAt', 'type', 'note', 'status',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'leadId', 'leadName', 'assignedToUid',
+          'assignedToName', 'dueAt', 'type', 'priority', 'note', 'status',
+          'dedupeKey', 'autoGenerated', 'isCustomerAgreed', 'leadTemperature',
+          'completedAt', 'cancelledReason',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidCompanyId(data.companyId) &&
+        isValidId(data.leadId) &&
+        data.leadName is string && data.leadName.size() >= 1 && data.leadName.size() <= 120 &&
+        isValidId(data.assignedToUid) &&
+        data.assignedToName is string && data.assignedToName.size() >= 1 && data.assignedToName.size() <= 100 &&
+        data.dueAt is string && data.dueAt.size() >= 4 && data.dueAt.size() <= 40 &&
+        data.type in ['call', 'whatsapp', 'email', 'meeting', 'demo', 'test_drive', 'general_followup', 'proposal', 'check_in'] &&
+        (!('priority' in data) || data.priority in ['low', 'medium', 'high']) &&
+        data.note is string && data.note.size() <= 500 &&
+        data.status in ['pending', 'completed', 'cancelled'] &&
+        (!('dedupeKey' in data) || (data.dedupeKey is string && data.dedupeKey.size() <= 160)) &&
+        (!('autoGenerated' in data) || data.autoGenerated is bool) &&
+        (!('isCustomerAgreed' in data) || data.isCustomerAgreed is bool) &&
+        (!('leadTemperature' in data) || data.leadTemperature in ['unclassified', 'cold', 'warm', 'hot']) &&
+        (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 40)) &&
+        (!('cancelledReason' in data) || (data.cancelledReason is string && data.cancelledReason.size() <= 200)) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'recipientUid', 'type', 'title', 'message',
+          'priority', 'leadId', 'leadName', 'isRead', 'createdByUid',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'recipientUid', 'type', 'title', 'message',
+          'priority', 'leadId', 'leadName', 'followUpId', 'isRead', 'readAt',
+          'dedupeKey', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidCompanyId(data.companyId) &&
+        isValidId(data.recipientUid) &&
+        data.type in ['lead_assigned', 'followup_due_today', 'followup_overdue', 'hot_lead_priority', 'hot_lead_overdue'] &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.message is string && data.message.size() >= 2 && data.message.size() <= 500 &&
+        data.priority in ['low', 'medium', 'high'] &&
+        data.leadId is string && data.leadId.size() <= 128 &&
+        data.leadName is string && data.leadName.size() <= 120 &&
+        (!('followUpId' in data) || (data.followUpId is string && data.followUpId.size() <= 128)) &&
+        data.isRead is bool &&
+        (!('readAt' in data) || (data.readAt is string && data.readAt.size() <= 40)) &&
+        (!('dedupeKey' in data) || (data.dedupeKey is string && data.dedupeKey.size() <= 160)) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidImportHistory(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'fileName', 'fileFormat',
+          'importedByUid', 'importedByName', 'importedByEmail',
+          'totalRows', 'importedCount', 'updatedCount',
+          'duplicateCount', 'failedCount', 'duplicateMode',
+          'updatedFields', 'assignmentMode', 'assignedToName',
+          'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'fileName', 'fileFormat',
+          'importedByUid', 'importedByName', 'importedByEmail',
+          'totalRows', 'importedCount', 'updatedCount',
+          'duplicateCount', 'failedCount', 'duplicateMode',
+          'updatedFields', 'assignmentMode', 'assignedToName',
+          'status', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidCompanyId(data.companyId) &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+        data.fileFormat in ['csv', 'xlsx', 'google_sheets'] &&
+        isValidId(data.importedByUid) &&
+        data.importedByName is string && data.importedByName.size() >= 1 && data.importedByName.size() <= 100 &&
+        isValidEmailStr(data.importedByEmail) &&
+        data.totalRows is int && data.totalRows >= 0 && data.totalRows <= 5000 &&
+        data.importedCount is int && data.importedCount >= 0 && data.importedCount <= 5000 &&
+        data.updatedCount is int && data.updatedCount >= 0 && data.updatedCount <= 5000 &&
+        data.duplicateCount is int && data.duplicateCount >= 0 && data.duplicateCount <= 5000 &&
+        data.failedCount is int && data.failedCount >= 0 && data.failedCount <= 5000 &&
+        data.duplicateMode in ['skip', 'update_selected'] &&
+        data.updatedFields is list &&
+        data.updatedFields.size() <= 14 &&
+        (data.updatedFields.size() == 0 || (data.updatedFields[0] is string && data.updatedFields[0].size() <= 40)) &&
+        data.assignmentMode in ['selected_executive', 'unassigned', 'mapped_column'] &&
+        data.assignedToName is string && data.assignedToName.size() >= 1 && data.assignedToName.size() <= 100 &&
+        data.status in ['completed', 'partial', 'failed'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'id', 'actorUid', 'actorEmail', 'action',
+          'targetType', 'targetId', 'summary', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'actorUid', 'actorEmail', 'action',
+          'targetType', 'targetId', 'summary', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.actorUid) &&
+        isValidEmailStr(data.actorEmail) &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 100 &&
+        data.targetType in ['company', 'member', 'subscription', 'security'] &&
+        isValidId(data.targetId) &&
+        data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 400 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMetaFieldMapping(m) {
+      return m is map &&
+        m.keys().hasAll(['fullName', 'phone', 'alternatePhone', 'email', 'city', 'productInterest', 'notesSummary']) &&
+        m.keys().hasOnly(['fullName', 'phone', 'alternatePhone', 'email', 'city', 'productInterest', 'notesSummary']) &&
+        m.fullName is string && m.fullName.size() <= 80 &&
+        m.phone is string && m.phone.size() <= 80 &&
+        m.alternatePhone is string && m.alternatePhone.size() <= 80 &&
+        m.email is string && m.email.size() <= 80 &&
+        m.city is string && m.city.size() <= 80 &&
+        m.productInterest is string && m.productInterest.size() <= 80 &&
+        m.notesSummary is string && m.notesSummary.size() <= 80;
+    }
+
+    function isValidMetaIntegration(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'provider', 'status',
+          'metaUserId', 'metaAccountName',
+          'connectedPageId', 'connectedPageName', 'instagramAccountUsername',
+          'webhookSubscribed', 'selectedFormId', 'selectedFormName',
+          'fieldMapping', 'assignmentMode', 'automaticStrategy',
+          'defaultAssigneeUid', 'defaultAssigneeName',
+          'lastLeadReceivedAt', 'lastLeadName', 'lastLeadId', 'totalLeadsCaptured',
+          'updatedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'provider', 'status',
+          'metaUserId', 'metaAccountName',
+          'connectedPageId', 'connectedPageName', 'instagramAccountUsername',
+          'webhookSubscribed', 'selectedFormId', 'selectedFormName',
+          'fieldMapping', 'assignmentMode', 'automaticStrategy',
+          'defaultAssigneeUid', 'defaultAssigneeName',
+          'lastLeadReceivedAt', 'lastLeadName', 'lastLeadId', 'totalLeadsCaptured',
+          'lastRealTestAt', 'lastRealTestStatus',
+          'lastSyntheticTestAt', 'lastSyntheticTestStatus',
+          'updatedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == 'meta_ads' &&
+        isValidCompanyId(data.companyId) &&
+        data.provider == 'meta_ads' &&
+        data.status in ['setup_required', 'disconnected', 'connected', 'error'] &&
+        data.metaUserId is string && data.metaUserId.size() <= 64 &&
+        data.metaAccountName is string && data.metaAccountName.size() <= 120 &&
+        data.connectedPageId is string && data.connectedPageId.size() <= 64 &&
+        data.connectedPageName is string && data.connectedPageName.size() <= 160 &&
+        data.instagramAccountUsername is string && data.instagramAccountUsername.size() <= 120 &&
+        data.webhookSubscribed is bool &&
+        data.selectedFormId is string && data.selectedFormId.size() <= 64 &&
+        data.selectedFormName is string && data.selectedFormName.size() <= 160 &&
+        isValidMetaFieldMapping(data.fieldMapping) &&
+        data.assignmentMode in ['automatic', 'manual'] &&
+        data.automaticStrategy in ['default_executive', 'round_robin'] &&
+        data.defaultAssigneeUid is string && data.defaultAssigneeUid.size() <= 128 &&
+        data.defaultAssigneeName is string && data.defaultAssigneeName.size() <= 100 &&
+        data.lastLeadReceivedAt is string && data.lastLeadReceivedAt.size() <= 40 &&
+        data.lastLeadName is string && data.lastLeadName.size() <= 120 &&
+        data.lastLeadId is string && data.lastLeadId.size() <= 128 &&
+        data.totalLeadsCaptured is int && data.totalLeadsCaptured >= 0 && data.totalLeadsCaptured <= 1000000 &&
+        (!('lastRealTestAt' in data) || (data.lastRealTestAt is string && data.lastRealTestAt.size() <= 40)) &&
+        (!('lastRealTestStatus' in data) || (data.lastRealTestStatus is string && data.lastRealTestStatus.size() <= 160)) &&
+        (!('lastSyntheticTestAt' in data) || (data.lastSyntheticTestAt is string && data.lastSyntheticTestAt.size() <= 40)) &&
+        (!('lastSyntheticTestStatus' in data) || (data.lastSyntheticTestStatus is string && data.lastSyntheticTestStatus.size() <= 160)) &&
+        isValidId(data.updatedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGoogleAdsIntegration(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'provider', 'status',
+          'endpointId', 'keyConfigured', 'keyHint', 'defaultCampaignName',
+          'fieldMapping', 'assignmentMode', 'automaticStrategy',
+          'defaultAssigneeUid', 'defaultAssigneeName',
+          'lastSubmissionAt', 'lastLeadId', 'totalLeadsCaptured',
+          'updatedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'provider', 'status',
+          'endpointId', 'keyConfigured', 'keyHint', 'defaultCampaignName',
+          'fieldMapping', 'assignmentMode', 'automaticStrategy',
+          'defaultAssigneeUid', 'defaultAssigneeName',
+          'lastSubmissionAt', 'lastLeadId', 'totalLeadsCaptured',
+          'lastTestAt', 'lastTestStatus',
+          'updatedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == 'google_ads' &&
+        isValidCompanyId(data.companyId) &&
+        data.provider == 'google_ads' &&
+        data.status in ['not_configured', 'awaiting_verification', 'connected', 'error'] &&
+        data.endpointId is string && data.endpointId.size() <= 80 &&
+        data.keyConfigured is bool &&
+        data.keyHint is string && data.keyHint.size() <= 32 &&
+        data.defaultCampaignName is string && data.defaultCampaignName.size() <= 120 &&
+        isValidMetaFieldMapping(data.fieldMapping) &&
+        data.assignmentMode in ['automatic', 'manual'] &&
+        data.automaticStrategy in ['default_executive', 'round_robin'] &&
+        data.defaultAssigneeUid is string && data.defaultAssigneeUid.size() <= 128 &&
+        data.defaultAssigneeName is string && data.defaultAssigneeName.size() <= 100 &&
+        data.lastSubmissionAt is string && data.lastSubmissionAt.size() <= 40 &&
+        data.lastLeadId is string && data.lastLeadId.size() <= 128 &&
+        data.totalLeadsCaptured is int && data.totalLeadsCaptured >= 0 && data.totalLeadsCaptured <= 1000000 &&
+        (!('lastTestAt' in data) || (data.lastTestAt is string && data.lastTestAt.size() <= 40)) &&
+        (!('lastTestStatus' in data) || (data.lastTestStatus is string && data.lastTestStatus.size() <= 160)) &&
+        isValidId(data.updatedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWebsiteCaptureIntegration(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'provider', 'status', 'enabled',
+          'formToken', 'formLabel', 'allowedOrigins',
+          'requireConsent', 'honeypotEnabled', 'defaultCampaignName',
+          'assignmentMode', 'automaticStrategy',
+          'defaultAssigneeUid', 'defaultAssigneeName',
+          'lastSubmissionAt', 'lastLeadId', 'totalLeadsCaptured',
+          'spamBlockedCount', 'rateLimitedCount',
+          'updatedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'provider', 'status', 'enabled',
+          'formToken', 'formLabel', 'allowedOrigins',
+          'requireConsent', 'honeypotEnabled', 'defaultCampaignName',
+          'assignmentMode', 'automaticStrategy',
+          'defaultAssigneeUid', 'defaultAssigneeName',
+          'lastSubmissionAt', 'lastLeadId', 'totalLeadsCaptured',
+          'spamBlockedCount', 'rateLimitedCount',
+          'updatedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == 'website_capture' &&
+        isValidCompanyId(data.companyId) &&
+        data.provider == 'website_capture' &&
+        data.status in ['not_configured', 'ready', 'connected', 'disabled'] &&
+        data.enabled is bool &&
+        data.formToken is string && data.formToken.size() <= 80 &&
+        data.formLabel is string && data.formLabel.size() <= 120 &&
+        data.allowedOrigins is list &&
+        data.allowedOrigins.size() <= 10 &&
+        (data.allowedOrigins.size() == 0 || (data.allowedOrigins[0] is string && data.allowedOrigins[0].size() <= 200)) &&
+        data.requireConsent is bool &&
+        data.honeypotEnabled is bool &&
+        data.defaultCampaignName is string && data.defaultCampaignName.size() <= 120 &&
+        data.assignmentMode in ['automatic', 'manual'] &&
+        data.automaticStrategy in ['default_executive', 'round_robin'] &&
+        data.defaultAssigneeUid is string && data.defaultAssigneeUid.size() <= 128 &&
+        data.defaultAssigneeName is string && data.defaultAssigneeName.size() <= 100 &&
+        data.lastSubmissionAt is string && data.lastSubmissionAt.size() <= 40 &&
+        data.lastLeadId is string && data.lastLeadId.size() <= 128 &&
+        data.totalLeadsCaptured is int && data.totalLeadsCaptured >= 0 && data.totalLeadsCaptured <= 1000000 &&
+        data.spamBlockedCount is int && data.spamBlockedCount >= 0 && data.spamBlockedCount <= 1000000 &&
+        data.rateLimitedCount is int && data.rateLimitedCount >= 0 && data.rateLimitedCount <= 1000000 &&
+        isValidId(data.updatedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidIntegrationById(integrationId, data) {
+      return (integrationId == 'meta_ads' && isValidMetaIntegration(data)) ||
+        (integrationId == 'google_ads' && isValidGoogleAdsIntegration(data)) ||
+        (integrationId == 'website_capture' && isValidWebsiteCaptureIntegration(data));
+    }
+
+    function isValidIntegrationEvent(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'provider', 'eventType', 'status',
+          'providerLeadId', 'pageId', 'formId', 'errorCode', 'errorMessage',
+          'retryCount', 'isSynthetic', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'provider', 'eventType', 'status',
+          'providerLeadId', 'pageId', 'formId', 'errorCode', 'errorMessage',
+          'retryCount', 'isSynthetic', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidCompanyId(data.companyId) &&
+        data.provider in ['meta_ads', 'google_ads', 'website_capture'] &&
+        data.eventType in ['live_webhook', 'synthetic_test', 'oauth', 'api_error', 'public_form', 'spam_blocked', 'rate_limited'] &&
+        data.status in ['processed', 'duplicate_skipped', 'retrying', 'failed', 'resolved'] &&
+        data.providerLeadId is string && data.providerLeadId.size() <= 128 &&
+        data.pageId is string && data.pageId.size() <= 64 &&
+        data.formId is string && data.formId.size() <= 64 &&
+        data.errorCode is string && data.errorCode.size() <= 80 &&
+        data.errorMessage is string && data.errorMessage.size() <= 500 &&
+        data.retryCount is int && data.retryCount >= 0 && data.retryCount <= 20 &&
+        data.isSynthetic is bool &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Workforce, Attendance & Field Sales Entity Validators
+    // -------------------------------------------------------------------------
+    function isValidLocationCaptureOrNull(loc) {
+      return loc == null || (
+        loc is map &&
+        loc.keys().hasAll(['latitude', 'longitude', 'accuracyMeters', 'capturedAtIso', 'status', 'exceptionReason', 'requiresReview']) &&
+        loc.keys().hasOnly(['latitude', 'longitude', 'accuracyMeters', 'capturedAtIso', 'status', 'exceptionReason', 'requiresReview']) &&
+        (loc.latitude == null || (loc.latitude is number && loc.latitude >= -90 && loc.latitude <= 90)) &&
+        (loc.longitude == null || (loc.longitude is number && loc.longitude >= -180 && loc.longitude <= 180)) &&
+        (loc.accuracyMeters == null || (loc.accuracyMeters is number && loc.accuracyMeters >= 0 && loc.accuracyMeters <= 10000000)) &&
+        loc.capturedAtIso is string && loc.capturedAtIso.size() <= 40 &&
+        loc.status in ['captured', 'denied', 'unavailable', 'timeout', 'inaccurate', 'not_required'] &&
+        loc.exceptionReason is string && loc.exceptionReason.size() <= 300 &&
+        loc.requiresReview is bool
+      );
+    }
+
+    function isValidWorkforceState(data) {
+      return data.keys().hasAll([
+          'employeeUid', 'companyId', 'activeAttendanceSessionId',
+          'activeBreakId', 'activeMeetingId', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'employeeUid', 'companyId', 'activeAttendanceSessionId',
+          'activeBreakId', 'activeMeetingId', 'updatedAt'
+        ]) &&
+        isValidId(data.employeeUid) &&
+        isValidCompanyId(data.companyId) &&
+        data.activeAttendanceSessionId is string && data.activeAttendanceSessionId.size() <= 128 &&
+        data.activeBreakId is string && data.activeBreakId.size() <= 128 &&
+        data.activeMeetingId is string && data.activeMeetingId.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceSession(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'employeeUid', 'employeeName', 'employeeCode',
+          'employeeWorkType', 'reportingManagerUid', 'teamId', 'branchName',
+          'attendanceDate', 'checkInAt', 'checkInIso', 'checkOutAt', 'checkOutIso',
+          'isActive', 'activeBreakId', 'totalBreakMinutes', 'grossWorkingMinutes',
+          'netWorkingMinutes', 'status', 'isLate', 'lateMinutes',
+          'checkInLocation', 'checkOutLocation', 'requiresReview', 'reviewNote',
+          'correctionCount', 'lastCorrectionId', 'originalCheckInIso', 'originalCheckOutIso',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'employeeUid', 'employeeName', 'employeeCode',
+          'employeeWorkType', 'reportingManagerUid', 'teamId', 'branchName',
+          'attendanceDate', 'checkInAt', 'checkInIso', 'checkOutAt', 'checkOutIso',
+          'isActive', 'activeBreakId', 'totalBreakMinutes', 'grossWorkingMinutes',
+          'netWorkingMinutes', 'status', 'isLate', 'lateMinutes',
+          'checkInLocation', 'checkOutLocation', 'requiresReview', 'reviewNote',
+          'correctionCount', 'lastCorrectionId', 'originalCheckInIso', 'originalCheckOutIso',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidCompanyId(data.companyId) &&
+        isValidId(data.employeeUid) &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 100 &&
+        data.employeeCode is string && data.employeeCode.size() <= 40 &&
+        data.employeeWorkType in ['office_sales', 'field_sales', 'hybrid_sales'] &&
+        data.reportingManagerUid is string && data.reportingManagerUid.size() <= 128 &&
+        data.teamId is string && data.teamId.size() <= 128 &&
+        data.branchName is string && data.branchName.size() <= 80 &&
+        data.attendanceDate is string && data.attendanceDate.size() == 10 &&
+        data.checkInAt is timestamp &&
+        data.checkInIso is string && data.checkInIso.size() <= 40 &&
+        (data.checkOutAt == null || data.checkOutAt is timestamp) &&
+        data.checkOutIso is string && data.checkOutIso.size() <= 40 &&
+        data.isActive is bool &&
+        data.activeBreakId is string && data.activeBreakId.size() <= 128 &&
+        data.totalBreakMinutes is number && data.totalBreakMinutes >= 0 && data.totalBreakMinutes <= 43200 &&
+        data.grossWorkingMinutes is number && data.grossWorkingMinutes >= 0 && data.grossWorkingMinutes <= 43200 &&
+        data.netWorkingMinutes is number && data.netWorkingMinutes >= 0 && data.netWorkingMinutes <= 43200 &&
+        data.status in ['present', 'late', 'half_day', 'absent', 'on_leave', 'holiday', 'weekly_off', 'incomplete_attendance', 'pending_review'] &&
+        data.isLate is bool &&
+        data.lateMinutes is number && data.lateMinutes >= 0 && data.lateMinutes <= 43200 &&
+        isValidLocationCaptureOrNull(data.checkInLocation) &&
+        isValidLocationCaptureOrNull(data.checkOutLocation) &&
+        data.requiresReview is bool &&
+        data.reviewNote is string && data.reviewNote.size() <= 400 &&
+        data.correctionCount is int && data.correctionCount >= 0 && data.correctionCount <= 100 &&
+        data.lastCorrectionId is string && data.lastCorrectionId.size() <= 128 &&
+        data.originalCheckInIso is string && data.originalCheckInIso.size() <= 40 &&
+        data.originalCheckOutIso is string && data.originalCheckOutIso.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBreakSession(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'attendanceSessionId', 'employeeUid', 'employeeName',
+          'reportingManagerUid', 'teamId', 'attendanceDate', 'breakType',
+          'startedAt', 'startedAtIso', 'endedAt', 'endedAtIso',
+          'durationMinutes', 'isActive', 'note',
+          'originalStartedAtIso', 'originalEndedAtIso', 'lastCorrectionId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'attendanceSessionId', 'employeeUid', 'employeeName',
+          'reportingManagerUid', 'teamId', 'attendanceDate', 'breakType',
+          'startedAt', 'startedAtIso', 'endedAt', 'endedAtIso',
+          'durationMinutes', 'isActive', 'note',
+          'originalStartedAtIso', 'originalEndedAtIso', 'lastCorrectionId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidCompanyId(data.companyId) &&
+        isValidId(data.attendanceSessionId) &&
+        isValidId(data.employeeUid) &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 100 &&
+        data.reportingManagerUid is string && data.reportingManagerUid.size() <= 128 &&
+        data.teamId is string && data.teamId.size() <= 128 &&
+        data.attendanceDate is string && data.attendanceDate.size() == 10 &&
+        data.breakType in ['lunch', 'tea', 'personal', 'other'] &&
+        data.startedAt is timestamp &&
+        data.startedAtIso is string && data.startedAtIso.size() <= 40 &&
+        (data.endedAt == null || data.endedAt is timestamp) &&
+        data.endedAtIso is string && data.endedAtIso.size() <= 40 &&
+        data.durationMinutes is number && data.durationMinutes >= 0 && data.durationMinutes <= 43200 &&
+        data.isActive is bool &&
+        data.note is string && data.note.size() <= 200 &&
+        data.originalStartedAtIso is string && data.originalStartedAtIso.size() <= 40 &&
+        data.originalEndedAtIso is string && data.originalEndedAtIso.size() <= 40 &&
+        data.lastCorrectionId is string && data.lastCorrectionId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEmployeeActivityEvent(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'employeeUid', 'employeeName',
+          'reportingManagerUid', 'teamId', 'activityDate', 'eventType',
+          'summary', 'leadId', 'leadName', 'meetingId', 'sessionId',
+          'sessionStatus', 'sessionExpiresAtIso',
+          'locationLat', 'locationLng', 'locationAccuracyMeters', 'locationStatus',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'employeeUid', 'employeeName',
+          'reportingManagerUid', 'teamId', 'activityDate', 'eventType',
+          'summary', 'leadId', 'leadName', 'meetingId', 'sessionId',
+          'sessionStatus', 'sessionExpiresAtIso',
+          'locationLat', 'locationLng', 'locationAccuracyMeters', 'locationStatus',
+          'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidCompanyId(data.companyId) &&
+        isValidId(data.employeeUid) &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 100 &&
+        data.reportingManagerUid is string && data.reportingManagerUid.size() <= 128 &&
+        data.teamId is string && data.teamId.size() <= 128 &&
+        data.activityDate is string && data.activityDate.size() == 10 &&
+        data.eventType in [
+          'crm_login', 'crm_logout', 'crm_session_activity',
+          'attendance_check_in', 'attendance_check_out', 'break_start', 'break_end',
+          'lead_assigned', 'interaction_recorded',
+          'meeting_scheduled', 'meeting_started', 'meeting_ended', 'meeting_report_submitted',
+          'temperature_changed', 'followup_completed', 'lead_converted',
+          'correction_requested', 'correction_reviewed'
+        ] &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400 &&
+        data.leadId is string && data.leadId.size() <= 128 &&
+        data.leadName is string && data.leadName.size() <= 120 &&
+        data.meetingId is string && data.meetingId.size() <= 128 &&
+        data.sessionId is string && data.sessionId.size() <= 128 &&
+        data.sessionStatus in ['', 'active', 'logged_out', 'expired'] &&
+        data.sessionExpiresAtIso is string && data.sessionExpiresAtIso.size() <= 40 &&
+        (data.locationLat == null || (data.locationLat is number && data.locationLat >= -90 && data.locationLat <= 90)) &&
+        (data.locationLng == null || (data.locationLng is number && data.locationLng >= -180 && data.locationLng <= 180)) &&
+        (data.locationAccuracyMeters == null || (data.locationAccuracyMeters is number && data.locationAccuracyMeters >= 0 && data.locationAccuracyMeters <= 10000000)) &&
+        data.locationStatus in ['captured', 'denied', 'unavailable', 'timeout', 'inaccurate', 'not_required'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFieldMeeting(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'leadId', 'leadName', 'customerName', 'customerOrganization', 'customerPhone',
+          'meetingTitle', 'purpose', 'locationAddress',
+          'assignedEmployeeUid', 'assignedEmployeeName', 'assignedByUid', 'assignedByName',
+          'reportingManagerUid', 'teamId', 'branchName',
+          'scheduledDate', 'scheduledTime', 'scheduledAtIso',
+          'priority', 'status', 'isUnscheduled',
+          'startedAt', 'startedAtIso', 'endedAt', 'endedAtIso', 'durationMinutes',
+          'startLocation', 'endLocation', 'requiresReview',
+          'reportId', 'reportProcessed', 'meetingOutcome',
+          'cancellationReason', 'rescheduledFromIso',
+          'originalStartedAtIso', 'originalEndedAtIso', 'lastCorrectionId',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'leadId', 'leadName', 'customerName', 'customerOrganization', 'customerPhone',
+          'meetingTitle', 'purpose', 'locationAddress',
+          'assignedEmployeeUid', 'assignedEmployeeName', 'assignedByUid', 'assignedByName',
+          'reportingManagerUid', 'teamId', 'branchName',
+          'scheduledDate', 'scheduledTime', 'scheduledAtIso',
+          'priority', 'status', 'isUnscheduled',
+          'startedAt', 'startedAtIso', 'endedAt', 'endedAtIso', 'durationMinutes',
+          'startLocation', 'endLocation', 'requiresReview',
+          'reportId', 'reportProcessed', 'meetingOutcome',
+          'cancellationReason', 'rescheduledFromIso',
+          'originalStartedAtIso', 'originalEndedAtIso', 'lastCorrectionId',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidCompanyId(data.companyId) &&
+        data.leadId is string && data.leadId.size() <= 128 &&
+        data.leadName is string && data.leadName.size() <= 120 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+        data.customerOrganization is string && data.customerOrganization.size() <= 120 &&
+        data.customerPhone is string && data.customerPhone.size() <= 32 &&
+        data.meetingTitle is string && data.meetingTitle.size() >= 1 && data.meetingTitle.size() <= 160 &&
+        data.purpose is string && data.purpose.size() <= 400 &&
+        data.locationAddress is string && data.locationAddress.size() <= 300 &&
+        isValidId(data.assignedEmployeeUid) &&
+        data.assignedEmployeeName is string && data.assignedEmployeeName.size() >= 1 && data.assignedEmployeeName.size() <= 100 &&
+        isValidId(data.assignedByUid) &&
+        data.assignedByName is string && data.assignedByName.size() >= 1 && data.assignedByName.size() <= 100 &&
+        data.reportingManagerUid is string && data.reportingManagerUid.size() <= 128 &&
+        data.teamId is string && data.teamId.size() <= 128 &&
+        data.branchName is string && data.branchName.size() <= 80 &&
+        data.scheduledDate is string && data.scheduledDate.size() == 10 &&
+        data.scheduledTime is string && data.scheduledTime.size() <= 10 &&
+        data.scheduledAtIso is string && data.scheduledAtIso.size() <= 40 &&
+        data.priority in ['low', 'medium', 'high', 'urgent'] &&
+        data.status in ['scheduled', 'in_progress', 'awaiting_remarks', 'completed', 'rescheduled', 'cancelled', 'missed'] &&
+        data.isUnscheduled is bool &&
+        (data.startedAt == null || data.startedAt is timestamp) &&
+        data.startedAtIso is string && data.startedAtIso.size() <= 40 &&
+        (data.endedAt == null || data.endedAt is timestamp) &&
+        data.endedAtIso is string && data.endedAtIso.size() <= 40 &&
+        data.durationMinutes is number && data.durationMinutes >= 0 && data.durationMinutes <= 1440 &&
+        isValidLocationCaptureOrNull(data.startLocation) &&
+        isValidLocationCaptureOrNull(data.endLocation) &&
+        data.requiresReview is bool &&
+        data.reportId is string && data.reportId.size() <= 128 &&
+        data.reportProcessed is bool &&
+        data.meetingOutcome in [
+          '', 'Customer Interested', 'Follow-up Required', 'Quotation Requested',
+          'Demo Required', 'Negotiation', 'Deal Closed / Converted',
+          'Not Interested', 'Customer Unavailable', 'Meeting Rescheduled', 'Other'
+        ] &&
+        data.cancellationReason is string && data.cancellationReason.size() <= 300 &&
+        data.rescheduledFromIso is string && data.rescheduledFromIso.size() <= 40 &&
+        data.originalStartedAtIso is string && data.originalStartedAtIso.size() <= 40 &&
+        data.originalEndedAtIso is string && data.originalEndedAtIso.size() <= 40 &&
+        data.lastCorrectionId is string && data.lastCorrectionId.size() <= 128 &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMeetingReport(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'meetingId', 'leadId', 'leadName',
+          'employeeUid', 'employeeName', 'reportingManagerUid', 'teamId',
+          'meetingDate', 'isDraft', 'submittedAtIso',
+          'customerMet', 'outcome', 'detailedRemarks',
+          'customerRequirements', 'customerObjections', 'productServiceDiscussed',
+          'expectedDealValue', 'updatedLeadTemperature', 'updatedSalesStage',
+          'nextFollowUpDate', 'attachmentLabel',
+          'generatedFollowUpId', 'generatedInteractionId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'meetingId', 'leadId', 'leadName',
+          'employeeUid', 'employeeName', 'reportingManagerUid', 'teamId',
+          'meetingDate', 'isDraft', 'submittedAtIso',
+          'customerMet', 'outcome', 'detailedRemarks',
+          'customerRequirements', 'customerObjections', 'productServiceDiscussed',
+          'expectedDealValue', 'updatedLeadTemperature', 'updatedSalesStage',
+          'nextFollowUpDate', 'attachmentLabel',
+          'generatedFollowUpId', 'generatedInteractionId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidCompanyId(data.companyId) &&
+        isValidId(data.meetingId) &&
+        data.leadId is string && data.leadId.size() <= 128 &&
+        data.leadName is string && data.leadName.size() <= 120 &&
+        isValidId(data.employeeUid) &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 100 &&
+        data.reportingManagerUid is string && data.reportingManagerUid.size() <= 128 &&
+        data.teamId is string && data.teamId.size() <= 128 &&
+        data.meetingDate is string && data.meetingDate.size() == 10 &&
+        data.isDraft is bool &&
+        data.submittedAtIso is string && data.submittedAtIso.size() <= 40 &&
+        data.customerMet is bool &&
+        data.outcome in [
+          'Customer Interested', 'Follow-up Required', 'Quotation Requested',
+          'Demo Required', 'Negotiation', 'Deal Closed / Converted',
+          'Not Interested', 'Customer Unavailable', 'Meeting Rescheduled', 'Other'
+        ] &&
+        data.detailedRemarks is string && data.detailedRemarks.size() <= 3000 &&
+        data.customerRequirements is string && data.customerRequirements.size() <= 1500 &&
+        data.customerObjections is string && data.customerObjections.size() <= 1500 &&
+        data.productServiceDiscussed is string && data.productServiceDiscussed.size() <= 300 &&
+        data.expectedDealValue is number && data.expectedDealValue >= 0 && data.expectedDealValue <= 1000000000 &&
+        data.updatedLeadTemperature in ['unclassified', 'cold', 'warm', 'hot'] &&
+        data.updatedSalesStage is string && data.updatedSalesStage.size() <= 60 &&
+        data.nextFollowUpDate is string && data.nextFollowUpDate.size() <= 40 &&
+        data.attachmentLabel is string && data.attachmentLabel.size() <= 200 &&
+        data.generatedFollowUpId is string && data.generatedFollowUpId.size() <= 128 &&
+        data.generatedInteractionId is string && data.generatedInteractionId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceSettings(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'timezone', 'workingDays',
+          'officeStartTime', 'officeEndTime', 'expectedDailyWorkingHours',
+          'halfDayThresholdHours', 'lateGraceMinutes', 'expectedBreakMinutes',
+          'absentCutoffTime', 'branches', 'defaultEmployeeWorkType',
+          'locationCaptureMode', 'locationMaxAccuracyMeters',
+          'allowFieldExecSelfSchedule', 'allowManagerApproveCorrections',
+          'locationRetentionDays', 'activityRetentionDays',
+          'updatedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'timezone', 'workingDays',
+          'officeStartTime', 'officeEndTime', 'expectedDailyWorkingHours',
+          'halfDayThresholdHours', 'lateGraceMinutes', 'expectedBreakMinutes',
+          'absentCutoffTime', 'branches', 'defaultEmployeeWorkType',
+          'locationCaptureMode', 'locationMaxAccuracyMeters',
+          'allowFieldExecSelfSchedule', 'allowManagerApproveCorrections',
+          'locationRetentionDays', 'activityRetentionDays',
+          'updatedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == 'default' &&
+        isValidCompanyId(data.companyId) &&
+        data.timezone is string && data.timezone.size() >= 2 && data.timezone.size() <= 64 &&
+        data.workingDays is list && data.workingDays.size() >= 1 && data.workingDays.size() <= 7 &&
+        data.officeStartTime is string && data.officeStartTime.size() == 5 &&
+        data.officeEndTime is string && data.officeEndTime.size() == 5 &&
+        data.expectedDailyWorkingHours is number && data.expectedDailyWorkingHours >= 1 && data.expectedDailyWorkingHours <= 24 &&
+        data.halfDayThresholdHours is number && data.halfDayThresholdHours >= 1 && data.halfDayThresholdHours <= 12 &&
+        data.lateGraceMinutes is int && data.lateGraceMinutes >= 0 && data.lateGraceMinutes <= 180 &&
+        data.expectedBreakMinutes is int && data.expectedBreakMinutes >= 0 && data.expectedBreakMinutes <= 240 &&
+        data.absentCutoffTime is string && data.absentCutoffTime.size() == 5 &&
+        data.branches is list && data.branches.size() <= 50 &&
+        data.defaultEmployeeWorkType in ['office_sales', 'field_sales', 'hybrid_sales'] &&
+        data.locationCaptureMode in ['off', 'optional', 'required_with_exception'] &&
+        data.locationMaxAccuracyMeters is int && data.locationMaxAccuracyMeters >= 20 && data.locationMaxAccuracyMeters <= 10000 &&
+        data.allowFieldExecSelfSchedule is bool &&
+        data.allowManagerApproveCorrections is bool &&
+        data.locationRetentionDays is int && data.locationRetentionDays >= 7 && data.locationRetentionDays <= 3650 &&
+        data.activityRetentionDays is int && data.activityRetentionDays >= 7 && data.activityRetentionDays <= 3650 &&
+        isValidId(data.updatedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceCorrectionRequest(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'employeeUid', 'employeeName',
+          'reportingManagerUid', 'teamId', 'targetType', 'targetRecordId', 'targetDate',
+          'requestType', 'originalValue', 'requestedValue', 'approvedValue',
+          'requestedCheckInIso', 'requestedCheckOutIso',
+          'reason', 'status', 'reviewedByUid', 'reviewedByName', 'reviewedAtIso', 'reviewComment',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'employeeUid', 'employeeName',
+          'reportingManagerUid', 'teamId', 'targetType', 'targetRecordId', 'targetDate',
+          'requestType', 'originalValue', 'requestedValue', 'approvedValue',
+          'requestedCheckInIso', 'requestedCheckOutIso',
+          'reason', 'status', 'reviewedByUid', 'reviewedByName', 'reviewedAtIso', 'reviewComment',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidCompanyId(data.companyId) &&
+        isValidId(data.employeeUid) &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 100 &&
+        data.reportingManagerUid is string && data.reportingManagerUid.size() <= 128 &&
+        data.teamId is string && data.teamId.size() <= 128 &&
+        data.targetType in ['attendance_session', 'break_session', 'field_meeting'] &&
+        data.targetRecordId is string && data.targetRecordId.size() <= 128 &&
+        data.targetDate is string && data.targetDate.size() == 10 &&
+        data.requestType in ['missed_check_in', 'missed_check_out', 'incorrect_break_timing', 'incorrect_meeting_timing', 'location_capture_failure', 'other'] &&
+        data.originalValue is string && data.originalValue.size() <= 400 &&
+        data.requestedValue is string && data.requestedValue.size() >= 1 && data.requestedValue.size() <= 400 &&
+        data.approvedValue is string && data.approvedValue.size() <= 400 &&
+        data.requestedCheckInIso is string && data.requestedCheckInIso.size() <= 40 &&
+        data.requestedCheckOutIso is string && data.requestedCheckOutIso.size() <= 40 &&
+        data.reason is string && data.reason.size() >= 5 && data.reason.size() <= 600 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.reviewedByUid is string && data.reviewedByUid.size() <= 128 &&
+        data.reviewedByName is string && data.reviewedByName.size() <= 100 &&
+        data.reviewedAtIso is string && data.reviewedAtIso.size() <= 40 &&
+        data.reviewComment is string && data.reviewComment.size() <= 400 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEmployeeTeam(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'name', 'branchName', 'managerUid', 'managerName',
+          'description', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'name', 'branchName', 'managerUid', 'managerName',
+          'description', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidCompanyId(data.companyId) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        data.branchName is string && data.branchName.size() <= 80 &&
+        data.managerUid is string && data.managerUid.size() <= 128 &&
+        data.managerName is string && data.managerName.size() <= 100 &&
+        data.description is string && data.description.size() <= 300 &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCompanyHoliday(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'date', 'name', 'branchName', 'isOptional', 'createdByUid', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'date', 'name', 'branchName', 'isOptional', 'createdByUid', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidCompanyId(data.companyId) &&
+        data.date is string && data.date.size() == 10 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.branchName is string && data.branchName.size() <= 80 &&
+        data.isOptional is bool &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidApprovedLeaveRecord(data) {
+      return data.keys().hasAll([
+          'id', 'companyId', 'employeeUid', 'employeeName',
+          'reportingManagerUid', 'teamId', 'startDate', 'endDate',
+          'leaveType', 'reason', 'approvedByUid', 'approvedByName', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'employeeUid', 'employeeName',
+          'reportingManagerUid', 'teamId', 'startDate', 'endDate',
+          'leaveType', 'reason', 'approvedByUid', 'approvedByName', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidCompanyId(data.companyId) &&
+        isValidId(data.employeeUid) &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 100 &&
+        data.reportingManagerUid is string && data.reportingManagerUid.size() <= 128 &&
+        data.teamId is string && data.teamId.size() <= 128 &&
+        data.startDate is string && data.startDate.size() == 10 &&
+        data.endDate is string && data.endDate.size() == 10 &&
+        data.leaveType in ['casual', 'sick', 'earned', 'unpaid', 'other'] &&
+        data.reason is string && data.reason.size() <= 300 &&
+        isValidId(data.approvedByUid) &&
+        data.approvedByName is string && data.approvedByName.size() >= 1 && data.approvedByName.size() <= 100 &&
+        data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // 1. Platform Admins (/platformAdmins/{uid})
+    // =========================================================================
+    match /platformAdmins/{uid} {
+      allow get: if isVerified() && isValidId(uid) && (request.auth.uid == uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isVerified() &&
+        isValidId(uid) &&
+        isValidPlatformAdmin(incoming()) &&
+        incoming().uid == uid &&
+        incoming().createdAt == request.time &&
+        isSuperAdmin();
+      allow update: if isVerified() &&
+        isValidId(uid) &&
+        isValidPlatformAdmin(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'active']) &&
+        isSuperAdmin();
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 2. User Memberships (/userMemberships/{uid}) — Strict PII & Role Isolation
+    // =========================================================================
+    match /userMemberships/{uid} {
+      allow get: if isVerified() && isValidId(uid) && (
+        request.auth.uid == uid ||
+        isSuperAdmin() ||
+        (resource != null && isCompanyAdmin(existing().companyId))
+      );
+      allow list: if isSuperAdmin();
+
+      allow create: if isVerified() &&
+        isValidId(uid) &&
+        isValidUserMembership(incoming()) &&
+        incoming().uid == uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/companies/$(incoming().companyId)) && (
+          isSuperAdmin() ||
+          isCompanyAdmin(incoming().companyId) ||
+          (
+            request.auth.uid == uid &&
+            incoming().email.lower() == callerEmailLower() &&
+            incoming().status == 'active' &&
+            hasPendingMatchingInvite(incoming().inviteId, incoming().companyId, incoming().role)
+          )
+        );
+
+      allow update: if isVerified() &&
+        isValidId(uid) &&
+        isValidUserMembership(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            isSuperAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['companyId', 'role', 'status', 'displayName', 'inviteId', 'updatedAt'])
+          ) ||
+          (
+            incoming().companyId == existing().companyId &&
+            isCompanyAdmin(existing().companyId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'displayName', 'updatedAt'])
+          ) ||
+          (
+            request.auth.uid == uid &&
+            incoming().email.lower() == callerEmailLower() &&
+            incoming().status == 'active' &&
+            hasPendingMatchingInvite(incoming().inviteId, incoming().companyId, incoming().role) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['companyId', 'role', 'status', 'displayName', 'inviteId', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 3. Company Invites (/companyInvites/{inviteId})
+    // =========================================================================
+    match /companyInvites/{inviteId} {
+      allow get: if isVerified() && isValidId(inviteId) && (
+        isSuperAdmin() ||
+        (resource != null && existing().email.lower() == callerEmailLower()) ||
+        (resource != null && isCompanyAdmin(existing().companyId))
+      );
+
+      allow list: if isVerified() && (
+        isSuperAdmin() ||
+        resource.data.email == callerEmailLower() ||
+        isCallerClientAdminOf(resource.data.companyId)
+      );
+
+      allow create: if isVerified() &&
+        isValidId(inviteId) &&
+        isValidCompanyInvite(incoming()) &&
+        incoming().inviteId == inviteId &&
+        incoming().invitedByUid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().claimedByUid == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/companies/$(incoming().companyId)) && (
+          isSuperAdmin() ||
+          isCompanyAdmin(incoming().companyId)
+        );
+
+      allow update: if isVerified() &&
+        isValidId(inviteId) &&
+        isValidCompanyInvite(incoming()) &&
+        incoming().inviteId == existing().inviteId &&
+        incoming().companyId == existing().companyId &&
+        incoming().email == existing().email &&
+        incoming().invitedByUid == existing().invitedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            existing().status == 'pending' &&
+            existing().email.lower() == callerEmailLower() &&
+            incoming().status == 'claimed' &&
+            incoming().claimedByUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedByUid', 'updatedAt'])
+          ) ||
+          (
+            (isSuperAdmin() || isCompanyAdmin(existing().companyId)) &&
+            (incoming().status != 'pending' || incoming().claimedByUid == '') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'claimedByUid', 'role', 'displayName', 'designation', 'phone', 'joiningDate',
+              'companyName', 'employeeWorkType', 'employeeCode',
+              'reportingManagerUid', 'reportingManagerName', 'teamId', 'teamName', 'branchName',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 3b. Public Branding (/publicBranding/{companyId}) — Non-PII Login Branding
+    // Get-by-ID only (NO listing allowed to prevent tenant enumeration)
+    // =========================================================================
+    match /publicBranding/{companyId} {
+      allow get: if isValidCompanyId(companyId);
+      allow list: if false;
+
+      allow create: if isVerified() &&
+        isValidCompanyId(companyId) &&
+        isValidPublicBranding(incoming()) &&
+        incoming().companyId == companyId &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/companies/$(companyId)) && (
+          isSuperAdmin() ||
+          isCompanyAdmin(companyId)
+        );
+
+      allow update: if isVerified() &&
+        isValidCompanyId(companyId) &&
+        isValidPublicBranding(incoming()) &&
+        incoming().companyId == existing().companyId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'logoUrl', 'faviconUrl',
+          'logoBase64', 'logoMime', 'faviconBase64', 'faviconMime',
+          'brandPrimaryColor', 'brandAccentColor', 'updatedAt'
+        ]) && (
+          isSuperAdmin() ||
+          isCompanyAdmin(companyId)
+        );
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 4. Companies (/companies/{companyId}) & Tenant-Scoped Subcollections
+    // =========================================================================
+    match /companies/{companyId} {
+      allow get: if isVerified() && isValidCompanyId(companyId) && (
+        isSuperAdmin() ||
+        (hasMemberDoc(companyId, request.auth.uid) && getMemberDoc(companyId, request.auth.uid).status == 'active') ||
+        (!hasMemberDoc(companyId, request.auth.uid) && hasActiveUserMembership(companyId))
+      );
+      allow list: if isSuperAdmin();
+
+      allow create: if isVerified() &&
+        isValidCompanyId(companyId) &&
+        isValidCompany(incoming()) &&
+        incoming().id == companyId &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isSuperAdmin();
+
+      allow update: if isVerified() &&
+        isValidCompanyId(companyId) &&
+        isValidCompany(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Super Admin platform & manual commercial subscription governance
+          (
+            isSuperAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'industry', 'city', 'companyEmail', 'companyPhone',
+              'timezone', 'currency', 'status', 'subscriptionStatus',
+              'planName', 'renewalDate', 'subscriptionStartDate', 'subscriptionExpiryDate',
+              'subscriptionAmountInr', 'paymentStatus', 'enabledIntegrations',
+              'workforceModuleEnabled', 'suspensionReason', 'suspendedAt',
+              'maxUsers', 'activeUserCount',
+              'pipelineStages', 'hotFollowUpHours', 'warmFollowUpDays', 'coldFollowUpDays',
+              'dataRetentionDays', 'archivedLeadRetentionDays',
+              'adminEmail', 'adminName', 'logoUrl', 'faviconUrl',
+              'brandPrimaryColor', 'brandAccentColor', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Client Admin white-label branding, locale, retention & pipeline configuration
+          (
+            isExistingCompanyAdmin(companyId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'industry', 'city', 'companyEmail', 'companyPhone',
+              'timezone', 'currency', 'logoUrl', 'faviconUrl',
+              'brandPrimaryColor', 'brandAccentColor', 'pipelineStages',
+              'hotFollowUpHours', 'warmFollowUpDays', 'coldFollowUpDays',
+              'dataRetentionDays', 'archivedLeadRetentionDays',
+              'activeUserCount', 'leadCount', 'updatedAt'
+            ])
+          ) ||
+          // Action 3: Active company member syncing aggregate leadCount
+          (
+            isExistingCompanyMember(companyId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['leadCount', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+
+      // -----------------------------------------------------------------------
+      // 4a. Tenant Branding Assets (/companies/{companyId}/brandingAssets/{assetId})
+      // -----------------------------------------------------------------------
+      match /brandingAssets/{assetId} {
+        allow get: if isVerified() && isValidCompanyId(companyId) && isValidId(assetId) &&
+          isActiveCompanyMember(companyId) && existing().companyId == companyId;
+        allow list: if false;
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          assetId == 'default' &&
+          isValidBrandingAssets(incoming()) &&
+          incoming().companyId == companyId &&
+          incoming().updatedByUid == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          isCompanyAdmin(companyId);
+
+        allow update: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          assetId == 'default' &&
+          isValidBrandingAssets(incoming()) &&
+          incoming().companyId == existing().companyId &&
+          incoming().updatedByUid == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'logoBase64', 'logoMime', 'faviconBase64', 'faviconMime', 'updatedByUid', 'updatedAt'
+          ]) &&
+          isCompanyAdmin(companyId);
+
+        allow delete: if false;
+      }
+
+      // -----------------------------------------------------------------------
+      // 4b. Company Members (/companies/{companyId}/members/{memberId})
+      // -----------------------------------------------------------------------
+      match /members/{memberId} {
+        allow get: if isVerified() && isValidCompanyId(companyId) && isValidId(memberId) && (
+          isSuperAdmin() ||
+          ((isActiveCompanyMember(companyId) || isCompanyAdminReadOnlyExport(companyId)) && existing().companyId == companyId) ||
+          request.auth.uid == memberId
+        );
+        allow list: if isVerified() && resource.data.companyId == companyId && (
+          isSuperAdmin() ||
+          isActiveCompanyMember(companyId) ||
+          isCompanyAdminReadOnlyExport(companyId)
+        );
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(memberId) &&
+          isValidCompanyMember(incoming()) &&
+          incoming().id == memberId &&
+          incoming().companyId == companyId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/companies/$(companyId)) && (
+            (isSuperAdmin() && incoming().createdByUid == request.auth.uid) ||
+            (isCompanyAdmin(companyId) && incoming().createdByUid == request.auth.uid) ||
+            (
+              memberId == request.auth.uid &&
+              incoming().uid == request.auth.uid &&
+              incoming().email.lower() == callerEmailLower() &&
+              incoming().status == 'active' &&
+              incoming().createdByUid == request.auth.uid &&
+              existsAfter(/databases/$(database)/documents/userMemberships/$(request.auth.uid)) &&
+              getAfter(/databases/$(database)/documents/userMemberships/$(request.auth.uid)).data.companyId == companyId &&
+              getAfter(/databases/$(database)/documents/userMemberships/$(request.auth.uid)).data.role == incoming().role &&
+              getAfter(/databases/$(database)/documents/userMemberships/$(request.auth.uid)).data.status == 'active'
+            )
+          );
+
+        allow update: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(memberId) &&
+          isValidCompanyMember(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().companyId == existing().companyId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            (
+              isSuperAdmin() &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'displayName', 'designation', 'phone', 'joiningDate', 'role', 'status', 'updatedAt'])
+            ) ||
+            (
+              isCompanyAdmin(companyId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'displayName', 'designation', 'phone', 'joiningDate', 'role', 'status',
+                'employeeWorkType', 'employeeCode', 'reportingManagerUid', 'reportingManagerName',
+                'teamId', 'teamName', 'branchName', 'updatedAt'
+              ])
+            ) ||
+            (
+              memberId == request.auth.uid &&
+              incoming().uid == request.auth.uid &&
+              incoming().email.lower() == callerEmailLower() &&
+              incoming().status == 'active' &&
+              existsAfter(/databases/$(database)/documents/userMemberships/$(request.auth.uid)) &&
+              getAfter(/databases/$(database)/documents/userMemberships/$(request.auth.uid)).data.companyId == companyId &&
+              getAfter(/databases/$(database)/documents/userMemberships/$(request.auth.uid)).data.role == incoming().role &&
+              getAfter(/databases/$(database)/documents/userMemberships/$(request.auth.uid)).data.status == 'active' &&
+              hasPendingMatchingInvite(
+                getAfter(/databases/$(database)/documents/userMemberships/$(request.auth.uid)).data.inviteId,
+                companyId,
+                incoming().role
+              ) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'uid', 'displayName', 'designation', 'phone', 'joiningDate', 'role', 'status',
+                'employeeWorkType', 'employeeCode', 'reportingManagerUid', 'reportingManagerName',
+                'teamId', 'teamName', 'branchName', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      // -----------------------------------------------------------------------
+      // 4c. Company Admin Audit Logs (/companies/{companyId}/auditLogs/{logId})
+      // Append-only, strictly scoped to active Client Admins of companyId
+      // -----------------------------------------------------------------------
+      match /auditLogs/{logId} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(logId) &&
+          isCompanyAdmin(companyId) &&
+          existing().companyId == companyId;
+
+        allow list: if isVerified() &&
+          isCompanyAdmin(companyId) &&
+          resource.data.companyId == companyId;
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(logId) &&
+          isValidCompanyAuditLog(incoming()) &&
+          incoming().id == logId &&
+          incoming().companyId == companyId &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().actorEmail.lower() == callerEmailLower() &&
+          incoming().createdAt == request.time &&
+          isCompanyAdmin(companyId);
+
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // -----------------------------------------------------------------------
+      // 4d. Leads (/companies/{companyId}/leads/{leadId})
+      // STRICT TENANT ISOLATION: Platform Super Admin has NO default access here.
+      // -----------------------------------------------------------------------
+      match /leads/{leadId} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(leadId) &&
+          existing().companyId == companyId && (
+            isCompanyAdminReadOnlyExport(companyId) ||
+            (
+              isActiveCompanyMember(companyId) && (
+                isCompanyAdminOrManager(companyId) ||
+                existing().assignedToUid == request.auth.uid
+              )
+            )
+          );
+
+        allow list: if isVerified() &&
+          resource.data.companyId == companyId && (
+            isCompanyAdminReadOnlyExport(companyId) ||
+            (
+              isActiveCompanyMember(companyId) && (
+                isCompanyAdminOrManager(companyId) ||
+                resource.data.assignedToUid == request.auth.uid
+              )
+            )
+          );
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(leadId) &&
+          isValidLead(incoming()) &&
+          incoming().id == leadId &&
+          incoming().companyId == companyId &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isActiveCompanyMember(companyId) && (
+            isCompanyAdminOrManager(companyId) ||
+            incoming().assignedToUid == request.auth.uid
+          );
+
+        allow update: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(leadId) &&
+          isValidLead(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().companyId == existing().companyId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isActiveCompanyMember(companyId) && (
+            (
+              isCompanyAdminOrManager(companyId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'fullName', 'companyOrOrg', 'email', 'phone', 'alternatePhone',
+                'city', 'productInterest', 'source', 'campaignName',
+                'stage', 'lead_temperature', 'temperature',
+                'expectedDealValue', 'convertedDealValue', 'dealValueInr',
+                'assignedToUid', 'assignedToName', 'nextFollowUpAt', 'lastContactedAt',
+                'notesSummary', 'lostReason', 'status', 'isArchived', 'archivedAt',
+                'phoneNormalized', 'emailNormalized',
+                'optOutCall', 'optOutWhatsApp', 'optOutEmail', 'doNotContact',
+                'preferredChannel', 'followUpDateAgreed',
+                'metaLeadId', 'metaPageId', 'metaFormId', 'metaFormName',
+                'metaAdId', 'metaAdName', 'metaCampaignId', 'metaPlatform',
+                'googleLeadId', 'googleFormId', 'googleCampaignId', 'googleAdGroupId', 'googleCreativeId',
+                'utmSource', 'utmMedium', 'utmCampaign', 'utmContent', 'utmTerm', 'gclid',
+                'consentGiven', 'consentText',
+                'updatedAt'
+              ])
+            ) ||
+            (
+              existing().assignedToUid == request.auth.uid &&
+              (!('isArchived' in existing()) || existing().isArchived == false) &&
+              incoming().assignedToUid == existing().assignedToUid &&
+              incoming().assignedToName == existing().assignedToName &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'fullName', 'companyOrOrg', 'email', 'phone', 'alternatePhone',
+                'city', 'productInterest', 'source', 'campaignName',
+                'stage', 'lead_temperature', 'temperature',
+                'expectedDealValue', 'convertedDealValue', 'dealValueInr',
+                'nextFollowUpAt', 'lastContactedAt', 'notesSummary', 'lostReason',
+                'status', 'phoneNormalized', 'emailNormalized',
+                'optOutCall', 'optOutWhatsApp', 'optOutEmail', 'doNotContact',
+                'preferredChannel', 'followUpDateAgreed', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(leadId) &&
+          isCompanyAdmin(companyId);
+      }
+
+      // -----------------------------------------------------------------------
+      // 4e. Lead Interactions (/companies/{companyId}/interactions/{interactionId})
+      // Append-only interaction timeline; NO default Super Admin access.
+      // -----------------------------------------------------------------------
+      match /interactions/{interactionId} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(interactionId) &&
+          isActiveCompanyMember(companyId) &&
+          existing().companyId == companyId && (
+            isCompanyAdminOrManager(companyId) ||
+            existing().authorUid == request.auth.uid ||
+            existing().leadAssigneeUid == request.auth.uid
+          );
+
+        allow list: if isVerified() &&
+          isActiveCompanyMember(companyId) &&
+          resource.data.companyId == companyId && (
+            isCompanyAdminOrManager(companyId) ||
+            resource.data.authorUid == request.auth.uid ||
+            resource.data.leadAssigneeUid == request.auth.uid
+          );
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(interactionId) &&
+          isValidInteraction(incoming()) &&
+          incoming().id == interactionId &&
+          incoming().companyId == companyId &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isActiveCompanyMember(companyId) &&
+          exists(/databases/$(database)/documents/companies/$(companyId)/leads/$(incoming().leadId)) && (
+            isCompanyAdminOrManager(companyId) ||
+            get(/databases/$(database)/documents/companies/$(companyId)/leads/$(incoming().leadId)).data.assignedToUid == request.auth.uid
+          );
+
+        allow update: if false;
+        allow delete: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(interactionId) &&
+          isCompanyAdmin(companyId);
+      }
+
+      // -----------------------------------------------------------------------
+      // 4f. Follow-ups (/companies/{companyId}/followups/{followupId})
+      // Tenant-scoped reminders; NO default Super Admin access.
+      // -----------------------------------------------------------------------
+      match /followups/{followupId} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(followupId) &&
+          existing().companyId == companyId && (
+            isCompanyAdminReadOnlyExport(companyId) ||
+            (
+              isActiveCompanyMember(companyId) && (
+                isCompanyAdminOrManager(companyId) ||
+                existing().assignedToUid == request.auth.uid
+              )
+            )
+          );
+
+        allow list: if isVerified() &&
+          resource.data.companyId == companyId && (
+            isCompanyAdminReadOnlyExport(companyId) ||
+            (
+              isActiveCompanyMember(companyId) && (
+                isCompanyAdminOrManager(companyId) ||
+                resource.data.assignedToUid == request.auth.uid
+              )
+            )
+          );
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(followupId) &&
+          isValidFollowUp(incoming()) &&
+          incoming().id == followupId &&
+          incoming().companyId == companyId &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isActiveCompanyMember(companyId) &&
+          exists(/databases/$(database)/documents/companies/$(companyId)/leads/$(incoming().leadId)) && (
+            isCompanyAdminOrManager(companyId) ||
+            incoming().assignedToUid == request.auth.uid
+          );
+
+        allow update: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(followupId) &&
+          isValidFollowUp(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().companyId == existing().companyId &&
+          incoming().leadId == existing().leadId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isActiveCompanyMember(companyId) && (
+            (
+              isCompanyAdminOrManager(companyId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'assignedToUid', 'assignedToName', 'dueAt', 'type', 'priority',
+                'note', 'status', 'isCustomerAgreed', 'leadTemperature',
+                'completedAt', 'cancelledReason', 'updatedAt'
+              ])
+            ) ||
+            (
+              existing().assignedToUid == request.auth.uid &&
+              existing().status == 'pending' &&
+              incoming().assignedToUid == existing().assignedToUid &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'dueAt', 'type', 'priority', 'note', 'status',
+                'isCustomerAgreed', 'leadTemperature',
+                'completedAt', 'cancelledReason', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(followupId) &&
+          isCompanyAdmin(companyId);
+      }
+
+      // -----------------------------------------------------------------------
+      // 4g. Bulk Lead Import History (/companies/{companyId}/importHistory/{importId})
+      // Append-only, strictly scoped to active Client Admins & Sales Managers.
+      // NO default Super Admin access.
+      // -----------------------------------------------------------------------
+      match /importHistory/{importId} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(importId) &&
+          isCompanyAdminOrManager(companyId) &&
+          existing().companyId == companyId;
+
+        allow list: if isVerified() &&
+          isCompanyAdminOrManager(companyId) &&
+          resource.data.companyId == companyId;
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(importId) &&
+          isValidImportHistory(incoming()) &&
+          incoming().id == importId &&
+          incoming().companyId == companyId &&
+          incoming().importedByUid == request.auth.uid &&
+          incoming().importedByEmail.lower() == callerEmailLower() &&
+          incoming().createdAt == request.time &&
+          isCompanyAdminOrManager(companyId);
+
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // -----------------------------------------------------------------------
+      // 4h. In-App Notifications (/companies/{companyId}/notifications/{notificationId})
+      // Recipient-scoped tenant alerts; NO default Super Admin access.
+      // -----------------------------------------------------------------------
+      match /notifications/{notificationId} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(notificationId) &&
+          isActiveCompanyMember(companyId) &&
+          existing().companyId == companyId &&
+          existing().recipientUid == request.auth.uid;
+
+        allow list: if isVerified() &&
+          isActiveCompanyMember(companyId) &&
+          resource.data.companyId == companyId &&
+          resource.data.recipientUid == request.auth.uid;
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(notificationId) &&
+          isValidNotification(incoming()) &&
+          incoming().id == notificationId &&
+          incoming().companyId == companyId &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().isRead == false &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isActiveCompanyMember(companyId) && (
+            incoming().recipientUid == request.auth.uid || (
+              hasMemberDoc(companyId, incoming().recipientUid) &&
+              getMemberDoc(companyId, incoming().recipientUid).status == 'active'
+            )
+          );
+
+        allow update: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(notificationId) &&
+          isValidNotification(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().companyId == existing().companyId &&
+          incoming().recipientUid == existing().recipientUid &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isActiveCompanyMember(companyId) &&
+          existing().recipientUid == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'readAt', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      // -----------------------------------------------------------------------
+      // 4i. Tenant Integrations (/companies/{companyId}/integrations/{integrationId})
+      // Stores non-secret Meta Ads, Google Ads & Website Capture configs ONLY (never tokens/keys).
+      // Client Admin write; active company members read; ZERO Super Admin access.
+      // -----------------------------------------------------------------------
+      match /integrations/{integrationId} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          integrationId in ['meta_ads', 'google_ads', 'website_capture'] &&
+          isActiveCompanyMember(companyId) &&
+          (resource == null || existing().companyId == companyId);
+
+        allow list: if false;
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          integrationId in ['meta_ads', 'google_ads', 'website_capture'] &&
+          isValidIntegrationById(integrationId, incoming()) &&
+          incoming().id == integrationId &&
+          incoming().companyId == companyId &&
+          incoming().updatedByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isCompanyAdmin(companyId);
+
+        allow update: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          integrationId in ['meta_ads', 'google_ads', 'website_capture'] &&
+          isValidIntegrationById(integrationId, incoming()) &&
+          incoming().id == existing().id &&
+          incoming().companyId == existing().companyId &&
+          incoming().provider == existing().provider &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedByUid == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          isCompanyAdmin(companyId) && (
+            (
+              integrationId == 'meta_ads' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'metaUserId', 'metaAccountName',
+                'connectedPageId', 'connectedPageName', 'instagramAccountUsername',
+                'webhookSubscribed', 'selectedFormId', 'selectedFormName',
+                'fieldMapping', 'assignmentMode', 'automaticStrategy',
+                'defaultAssigneeUid', 'defaultAssigneeName',
+                'lastLeadReceivedAt', 'lastLeadName', 'lastLeadId', 'totalLeadsCaptured',
+                'lastRealTestAt', 'lastRealTestStatus',
+                'lastSyntheticTestAt', 'lastSyntheticTestStatus',
+                'updatedByUid', 'updatedAt'
+              ])
+            ) ||
+            (
+              integrationId == 'google_ads' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'endpointId', 'keyConfigured', 'keyHint', 'defaultCampaignName',
+                'fieldMapping', 'assignmentMode', 'automaticStrategy',
+                'defaultAssigneeUid', 'defaultAssigneeName',
+                'lastSubmissionAt', 'lastLeadId', 'totalLeadsCaptured',
+                'lastTestAt', 'lastTestStatus',
+                'updatedByUid', 'updatedAt'
+              ])
+            ) ||
+            (
+              integrationId == 'website_capture' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'enabled', 'formToken', 'formLabel', 'allowedOrigins',
+                'requireConsent', 'honeypotEnabled', 'defaultCampaignName',
+                'assignmentMode', 'automaticStrategy',
+                'defaultAssigneeUid', 'defaultAssigneeName',
+                'lastSubmissionAt', 'lastLeadId', 'totalLeadsCaptured',
+                'spamBlockedCount', 'rateLimitedCount',
+                'updatedByUid', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      // -----------------------------------------------------------------------
+      // 4j. Integration Event Logs (/companies/{companyId}/integrationEvents/{eventId})
+      // Delivery, retry, and failed event audit logs; Client Admin/Manager only.
+      // ZERO Super Admin access.
+      // -----------------------------------------------------------------------
+      match /integrationEvents/{eventId} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(eventId) &&
+          isCompanyAdminOrManager(companyId) &&
+          (resource == null || existing().companyId == companyId);
+
+        allow list: if isVerified() &&
+          isCompanyAdminOrManager(companyId) &&
+          resource.data.companyId == companyId;
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(eventId) &&
+          isValidIntegrationEvent(incoming()) &&
+          incoming().id == eventId &&
+          incoming().companyId == companyId &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isCompanyAdminOrManager(companyId);
+
+        allow update: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(eventId) &&
+          isValidIntegrationEvent(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().companyId == existing().companyId &&
+          incoming().provider == existing().provider &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isCompanyAdminOrManager(companyId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'errorCode', 'errorMessage', 'retryCount', 'updatedAt'
+          ]);
+
+        allow delete: if false;
+      }
+
+      // -----------------------------------------------------------------------
+      // 4k. Workforce State Pointer (/companies/{companyId}/workforce_states/{employeeUid})
+      // Atomic single-active-session / break / meeting guard. ZERO Super Admin access.
+      // -----------------------------------------------------------------------
+      match /workforce_states/{employeeUid} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(employeeUid) &&
+          isActiveCompanyMember(companyId) &&
+          (resource == null || existing().companyId == companyId) && (
+            request.auth.uid == employeeUid ||
+            isCompanyAdminOrManager(companyId)
+          );
+        allow list: if false;
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(employeeUid) &&
+          isValidWorkforceState(incoming()) &&
+          incoming().companyId == companyId &&
+          incoming().employeeUid == employeeUid &&
+          incoming().updatedAt == request.time &&
+          isActiveCompanyMember(companyId) && (
+            request.auth.uid == employeeUid ||
+            isCompanyAdmin(companyId)
+          );
+
+        allow update: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(employeeUid) &&
+          isValidWorkforceState(incoming()) &&
+          incoming().companyId == existing().companyId &&
+          incoming().employeeUid == existing().employeeUid &&
+          incoming().updatedAt == request.time &&
+          isActiveCompanyMember(companyId) && (
+            request.auth.uid == employeeUid ||
+            isCompanyAdminOrManager(companyId)
+          );
+
+        allow delete: if false;
+      }
+
+      // -----------------------------------------------------------------------
+      // 4l. Attendance Sessions (/companies/{companyId}/attendance_sessions/{sessionId})
+      // STRICT TENANT ISOLATION: ZERO Super Admin access.
+      // -----------------------------------------------------------------------
+      match /attendance_sessions/{sessionId} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(sessionId) &&
+          isActiveCompanyMember(companyId) &&
+          (resource == null || existing().companyId == companyId) && (
+            isCompanyAdmin(companyId) ||
+            (resource != null && existing().employeeUid == request.auth.uid) ||
+            (isCompanyManager(companyId) && resource != null && existing().reportingManagerUid == request.auth.uid)
+          );
+
+        allow list: if isVerified() &&
+          isActiveCompanyMember(companyId) &&
+          resource.data.companyId == companyId && (
+            isCompanyAdmin(companyId) ||
+            resource.data.employeeUid == request.auth.uid ||
+            (isCompanyManager(companyId) && resource.data.reportingManagerUid == request.auth.uid)
+          );
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(sessionId) &&
+          isValidAttendanceSession(incoming()) &&
+          incoming().id == sessionId &&
+          incoming().companyId == companyId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isActiveCompanyMember(companyId) && (
+            (
+              incoming().employeeUid == request.auth.uid &&
+              incoming().checkInAt == request.time &&
+              incoming().isActive == true
+            ) ||
+            isCompanyAdmin(companyId)
+          );
+
+        allow update: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(sessionId) &&
+          isValidAttendanceSession(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().companyId == existing().companyId &&
+          incoming().employeeUid == existing().employeeUid &&
+          incoming().attendanceDate == existing().attendanceDate &&
+          incoming().originalCheckInIso == existing().originalCheckInIso &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isActiveCompanyMember(companyId) && (
+            // Employee or Client Admin updating active session (check-out or break sync)
+            (
+              (existing().employeeUid == request.auth.uid || isCompanyAdmin(companyId)) &&
+              existing().isActive == true &&
+              incoming().checkInAt == existing().checkInAt &&
+              incoming().checkInIso == existing().checkInIso &&
+              incoming().correctionCount == existing().correctionCount &&
+              incoming().lastCorrectionId == existing().lastCorrectionId &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'checkOutAt', 'checkOutIso', 'originalCheckOutIso', 'isActive',
+                'activeBreakId', 'totalBreakMinutes', 'grossWorkingMinutes',
+                'netWorkingMinutes', 'status', 'checkOutLocation',
+                'requiresReview', 'reviewNote', 'updatedAt'
+              ])
+            ) ||
+            // Client Admin or reporting Sales Manager applying an audited correction
+            (
+              (isCompanyAdmin(companyId) || (isCompanyManager(companyId) && existing().reportingManagerUid == request.auth.uid)) &&
+              incoming().lastCorrectionId.size() >= 1 &&
+              incoming().correctionCount >= existing().correctionCount &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'checkInAt', 'checkInIso', 'checkOutAt', 'checkOutIso', 'isActive',
+                'activeBreakId', 'totalBreakMinutes', 'grossWorkingMinutes',
+                'netWorkingMinutes', 'status', 'isLate', 'lateMinutes',
+                'requiresReview', 'reviewNote', 'correctionCount', 'lastCorrectionId', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      // -----------------------------------------------------------------------
+      // 4m. Break Sessions (/companies/{companyId}/break_sessions/{breakId})
+      // STRICT TENANT ISOLATION: ZERO Super Admin access.
+      // -----------------------------------------------------------------------
+      match /break_sessions/{breakId} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(breakId) &&
+          isActiveCompanyMember(companyId) &&
+          (resource == null || existing().companyId == companyId) && (
+            isCompanyAdmin(companyId) ||
+            (resource != null && existing().employeeUid == request.auth.uid) ||
+            (isCompanyManager(companyId) && resource != null && existing().reportingManagerUid == request.auth.uid)
+          );
+
+        allow list: if isVerified() &&
+          isActiveCompanyMember(companyId) &&
+          resource.data.companyId == companyId && (
+            isCompanyAdmin(companyId) ||
+            resource.data.employeeUid == request.auth.uid ||
+            (isCompanyManager(companyId) && resource.data.reportingManagerUid == request.auth.uid)
+          );
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(breakId) &&
+          isValidBreakSession(incoming()) &&
+          incoming().id == breakId &&
+          incoming().companyId == companyId &&
+          incoming().employeeUid == request.auth.uid &&
+          incoming().isActive == true &&
+          incoming().startedAt == request.time &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isActiveCompanyMember(companyId);
+
+        allow update: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(breakId) &&
+          isValidBreakSession(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().companyId == existing().companyId &&
+          incoming().attendanceSessionId == existing().attendanceSessionId &&
+          incoming().employeeUid == existing().employeeUid &&
+          incoming().originalStartedAtIso == existing().originalStartedAtIso &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isActiveCompanyMember(companyId) && (
+            (
+              (existing().employeeUid == request.auth.uid || isCompanyAdmin(companyId)) &&
+              existing().isActive == true &&
+              incoming().isActive == false &&
+              incoming().endedAt == request.time &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'endedAt', 'endedAtIso', 'originalEndedAtIso', 'durationMinutes', 'isActive', 'note', 'updatedAt'
+              ])
+            ) ||
+            (
+              (isCompanyAdmin(companyId) || (isCompanyManager(companyId) && existing().reportingManagerUid == request.auth.uid)) &&
+              incoming().lastCorrectionId.size() >= 1 &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'startedAt', 'startedAtIso', 'endedAt', 'endedAtIso', 'durationMinutes', 'isActive', 'note', 'lastCorrectionId', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      // -----------------------------------------------------------------------
+      // 4n. Employee Activity Events (/companies/{companyId}/employee_activity_events/{eventId})
+      // Append-only auth/attendance/meeting/CRM events. ZERO Super Admin access.
+      // -----------------------------------------------------------------------
+      match /employee_activity_events/{eventId} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(eventId) &&
+          isActiveCompanyMember(companyId) &&
+          (resource == null || existing().companyId == companyId) && (
+            isCompanyAdmin(companyId) ||
+            (resource != null && existing().employeeUid == request.auth.uid) ||
+            (isCompanyManager(companyId) && resource != null && existing().reportingManagerUid == request.auth.uid)
+          );
+
+        allow list: if isVerified() &&
+          isActiveCompanyMember(companyId) &&
+          resource.data.companyId == companyId && (
+            isCompanyAdmin(companyId) ||
+            resource.data.employeeUid == request.auth.uid ||
+            (isCompanyManager(companyId) && resource.data.reportingManagerUid == request.auth.uid)
+          );
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(eventId) &&
+          isValidEmployeeActivityEvent(incoming()) &&
+          incoming().id == eventId &&
+          incoming().companyId == companyId &&
+          incoming().createdAt == request.time &&
+          isActiveCompanyMember(companyId) && (
+            incoming().employeeUid == request.auth.uid ||
+            isCompanyAdminOrManager(companyId)
+          );
+
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // -----------------------------------------------------------------------
+      // 4o. Field Meetings (/companies/{companyId}/field_meetings/{meetingId})
+      // STRICT TENANT ISOLATION: ZERO Super Admin access.
+      // -----------------------------------------------------------------------
+      match /field_meetings/{meetingId} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(meetingId) &&
+          isActiveCompanyMember(companyId) &&
+          (resource == null || existing().companyId == companyId) && (
+            isCompanyAdmin(companyId) ||
+            (resource != null && existing().assignedEmployeeUid == request.auth.uid) ||
+            (isCompanyManager(companyId) && resource != null && existing().reportingManagerUid == request.auth.uid)
+          );
+
+        allow list: if isVerified() &&
+          isActiveCompanyMember(companyId) &&
+          resource.data.companyId == companyId && (
+            isCompanyAdmin(companyId) ||
+            resource.data.assignedEmployeeUid == request.auth.uid ||
+            (isCompanyManager(companyId) && resource.data.reportingManagerUid == request.auth.uid)
+          );
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(meetingId) &&
+          isValidFieldMeeting(incoming()) &&
+          incoming().id == meetingId &&
+          incoming().companyId == companyId &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isActiveCompanyMember(companyId) && (
+            isCompanyAdminOrManager(companyId) ||
+            incoming().assignedEmployeeUid == request.auth.uid
+          );
+
+        allow update: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(meetingId) &&
+          isValidFieldMeeting(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().companyId == existing().companyId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isActiveCompanyMember(companyId) && (
+            // Assigned executive managing meeting lifecycle (start / end / reschedule / cancel / report completion)
+            (
+              existing().assignedEmployeeUid == request.auth.uid &&
+              incoming().assignedEmployeeUid == existing().assignedEmployeeUid &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'startedAt', 'startedAtIso', 'originalStartedAtIso',
+                'endedAt', 'endedAtIso', 'originalEndedAtIso', 'durationMinutes',
+                'startLocation', 'endLocation', 'requiresReview',
+                'reportId', 'reportProcessed', 'meetingOutcome',
+                'scheduledDate', 'scheduledTime', 'scheduledAtIso',
+                'rescheduledFromIso', 'cancellationReason', 'updatedAt'
+              ])
+            ) ||
+            // Client Admin or reporting Sales Manager reassigning, prioritizing, rescheduling, marking missed, or applying audited correction
+            (
+              (isCompanyAdmin(companyId) || (isCompanyManager(companyId) && existing().reportingManagerUid == request.auth.uid)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'meetingTitle', 'purpose', 'locationAddress',
+                'assignedEmployeeUid', 'assignedEmployeeName', 'reportingManagerUid', 'teamId', 'branchName',
+                'scheduledDate', 'scheduledTime', 'scheduledAtIso', 'rescheduledFromIso',
+                'priority', 'status', 'cancellationReason',
+                'startedAt', 'startedAtIso', 'endedAt', 'endedAtIso', 'durationMinutes',
+                'requiresReview', 'lastCorrectionId', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      // -----------------------------------------------------------------------
+      // 4p. Meeting Reports (/companies/{companyId}/meeting_reports/{reportId})
+      // Mandatory post-meeting report (draft + final). ZERO Super Admin access.
+      // -----------------------------------------------------------------------
+      match /meeting_reports/{reportId} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(reportId) &&
+          isActiveCompanyMember(companyId) &&
+          (resource == null || existing().companyId == companyId) && (
+            isCompanyAdmin(companyId) ||
+            (resource != null && existing().employeeUid == request.auth.uid) ||
+            (isCompanyManager(companyId) && resource != null && existing().reportingManagerUid == request.auth.uid)
+          );
+
+        allow list: if isVerified() &&
+          isActiveCompanyMember(companyId) &&
+          resource.data.companyId == companyId && (
+            isCompanyAdmin(companyId) ||
+            resource.data.employeeUid == request.auth.uid ||
+            (isCompanyManager(companyId) && resource.data.reportingManagerUid == request.auth.uid)
+          );
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(reportId) &&
+          isValidMeetingReport(incoming()) &&
+          incoming().id == reportId &&
+          incoming().companyId == companyId &&
+          incoming().employeeUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isActiveCompanyMember(companyId);
+
+        allow update: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(reportId) &&
+          isValidMeetingReport(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().companyId == existing().companyId &&
+          incoming().meetingId == existing().meetingId &&
+          incoming().employeeUid == existing().employeeUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          existing().isDraft == true &&
+          existing().employeeUid == request.auth.uid &&
+          isActiveCompanyMember(companyId);
+
+        allow delete: if false;
+      }
+
+      // -----------------------------------------------------------------------
+      // 4q. Attendance Settings (/companies/{companyId}/attendance_settings/{settingId})
+      // Client Admin write; active company members read; ZERO Super Admin access.
+      // -----------------------------------------------------------------------
+      match /attendance_settings/{settingId} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          settingId == 'default' &&
+          isActiveCompanyMember(companyId) &&
+          (resource == null || existing().companyId == companyId);
+
+        allow list: if false;
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          settingId == 'default' &&
+          isValidAttendanceSettings(incoming()) &&
+          incoming().companyId == companyId &&
+          incoming().updatedByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isCompanyAdmin(companyId);
+
+        allow update: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          settingId == 'default' &&
+          isValidAttendanceSettings(incoming()) &&
+          incoming().companyId == existing().companyId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedByUid == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          isCompanyAdmin(companyId);
+
+        allow delete: if false;
+      }
+
+      // -----------------------------------------------------------------------
+      // 4r. Attendance Correction Requests (/companies/{companyId}/attendance_correction_requests/{requestId})
+      // Audited approval queue preserving original values. ZERO Super Admin access.
+      // -----------------------------------------------------------------------
+      match /attendance_correction_requests/{requestId} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(requestId) &&
+          isActiveCompanyMember(companyId) &&
+          (resource == null || existing().companyId == companyId) && (
+            isCompanyAdmin(companyId) ||
+            (resource != null && existing().employeeUid == request.auth.uid) ||
+            (isCompanyManager(companyId) && resource != null && existing().reportingManagerUid == request.auth.uid)
+          );
+
+        allow list: if isVerified() &&
+          isActiveCompanyMember(companyId) &&
+          resource.data.companyId == companyId && (
+            isCompanyAdmin(companyId) ||
+            resource.data.employeeUid == request.auth.uid ||
+            (isCompanyManager(companyId) && resource.data.reportingManagerUid == request.auth.uid)
+          );
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(requestId) &&
+          isValidAttendanceCorrectionRequest(incoming()) &&
+          incoming().id == requestId &&
+          incoming().companyId == companyId &&
+          incoming().employeeUid == request.auth.uid &&
+          incoming().status == 'pending' &&
+          incoming().reviewedByUid == '' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isActiveCompanyMember(companyId);
+
+        allow update: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(requestId) &&
+          isValidAttendanceCorrectionRequest(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().companyId == existing().companyId &&
+          incoming().employeeUid == existing().employeeUid &&
+          incoming().originalValue == existing().originalValue &&
+          incoming().requestedValue == existing().requestedValue &&
+          incoming().reason == existing().reason &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          existing().status == 'pending' &&
+          incoming().status in ['approved', 'rejected'] &&
+          incoming().reviewedByUid == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'approvedValue', 'reviewedByUid', 'reviewedByName', 'reviewedAtIso', 'reviewComment', 'updatedAt'
+          ]) && (
+            isCompanyAdmin(companyId) ||
+            (isCompanyManager(companyId) && existing().reportingManagerUid == request.auth.uid)
+          );
+
+        allow delete: if false;
+      }
+
+      // -----------------------------------------------------------------------
+      // 4s. Employee Teams (/companies/{companyId}/employee_teams/{teamId})
+      // Client Admin manage; active company members read; ZERO Super Admin access.
+      // -----------------------------------------------------------------------
+      match /employee_teams/{teamId} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(teamId) &&
+          isActiveCompanyMember(companyId) &&
+          (resource == null || existing().companyId == companyId);
+
+        allow list: if isVerified() &&
+          isActiveCompanyMember(companyId) &&
+          resource.data.companyId == companyId;
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(teamId) &&
+          isValidEmployeeTeam(incoming()) &&
+          incoming().id == teamId &&
+          incoming().companyId == companyId &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isCompanyAdmin(companyId);
+
+        allow update: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(teamId) &&
+          isValidEmployeeTeam(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().companyId == existing().companyId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isCompanyAdmin(companyId);
+
+        allow delete: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(teamId) &&
+          isCompanyAdmin(companyId);
+      }
+
+      // -----------------------------------------------------------------------
+      // 4t. Company Holidays (/companies/{companyId}/holidays/{holidayId})
+      // Client Admin manage; active company members read; ZERO Super Admin access.
+      // -----------------------------------------------------------------------
+      match /holidays/{holidayId} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(holidayId) &&
+          isActiveCompanyMember(companyId) &&
+          (resource == null || existing().companyId == companyId);
+
+        allow list: if isVerified() &&
+          isActiveCompanyMember(companyId) &&
+          resource.data.companyId == companyId;
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(holidayId) &&
+          isValidCompanyHoliday(incoming()) &&
+          incoming().id == holidayId &&
+          incoming().companyId == companyId &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isCompanyAdmin(companyId);
+
+        allow update: if false;
+        allow delete: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(holidayId) &&
+          isCompanyAdmin(companyId);
+      }
+
+      // -----------------------------------------------------------------------
+      // 4u. Approved Leave Records (/companies/{companyId}/approved_leave_records/{leaveId})
+      // Client Admin / Manager record; employees read own; ZERO Super Admin access.
+      // -----------------------------------------------------------------------
+      match /approved_leave_records/{leaveId} {
+        allow get: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(leaveId) &&
+          isActiveCompanyMember(companyId) &&
+          (resource == null || existing().companyId == companyId) && (
+            isCompanyAdmin(companyId) ||
+            (resource != null && existing().employeeUid == request.auth.uid) ||
+            (isCompanyManager(companyId) && resource != null && existing().reportingManagerUid == request.auth.uid)
+          );
+
+        allow list: if isVerified() &&
+          isActiveCompanyMember(companyId) &&
+          resource.data.companyId == companyId && (
+            isCompanyAdmin(companyId) ||
+            resource.data.employeeUid == request.auth.uid ||
+            (isCompanyManager(companyId) && resource.data.reportingManagerUid == request.auth.uid)
+          );
+
+        allow create: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(leaveId) &&
+          isValidApprovedLeaveRecord(incoming()) &&
+          incoming().id == leaveId &&
+          incoming().companyId == companyId &&
+          incoming().approvedByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isCompanyAdminOrManager(companyId);
+
+        allow update: if false;
+        allow delete: if isVerified() &&
+          isValidCompanyId(companyId) &&
+          isValidId(leaveId) &&
+          isCompanyAdmin(companyId);
+      }
+    }
+
+    // =========================================================================
+    // 5. Platform Audit Logs (/platformAuditLogs/{logId}) — Append-Only
+    // =========================================================================
+    match /platformAuditLogs/{logId} {
+      allow get: if isVerified() && isValidId(logId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isVerified() &&
+        isValidId(logId) &&
+        isValidAuditLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().actorEmail.lower() == callerEmailLower() &&
+        incoming().createdAt == request.time &&
+        isSuperAdmin();
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

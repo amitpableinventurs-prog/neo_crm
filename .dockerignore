@@ -1,0 +1,13 @@
+node_modules
+dist
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+*.test.ts
+firestore.rules.test.ts
+coverage
+.aistudio
+*.log
+*.md

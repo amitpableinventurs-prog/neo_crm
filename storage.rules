@@ -1,0 +1,82 @@
+rules_version = '2';
+
+// Neonage CRM — Tenant-Isolated Firebase Storage Security Rules
+// Deploy when Firebase Storage is enabled on a Blaze billing project:
+//   firebase deploy --only storage
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Global default-deny safety net
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isVerified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidCompanyId(companyId) {
+      return companyId is string &&
+        companyId.size() >= 1 &&
+        companyId.size() <= 64 &&
+        companyId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSafeBrandFileName(fileName) {
+      return fileName is string &&
+        fileName.size() >= 5 &&
+        fileName.size() <= 120 &&
+        fileName.matches('^(logo|favicon)_[0-9]+\\.(png|jpg|webp)$');
+    }
+
+    function isActiveCompany(companyId) {
+      let companyDoc = firestore.get(/databases/(default)/documents/companies/$(companyId));
+      return companyDoc != null &&
+        companyDoc.data.status == 'active' &&
+        companyDoc.data.subscriptionStatus != 'suspended' &&
+        companyDoc.data.subscriptionStatus != 'expired';
+    }
+
+    function getMember(companyId) {
+      return firestore.get(/databases/(default)/documents/companies/$(companyId)/members/$(request.auth.uid));
+    }
+
+    function isActiveCompanyMember(companyId) {
+      let member = getMember(companyId);
+      return isVerified() &&
+        member != null &&
+        member.data.status == 'active' &&
+        member.data.companyId == companyId;
+    }
+
+    function isCompanyAdmin(companyId) {
+      let member = getMember(companyId);
+      return isVerified() &&
+        isActiveCompany(companyId) &&
+        member != null &&
+        member.data.status == 'active' &&
+        member.data.companyId == companyId &&
+        member.data.role == 'client_admin';
+    }
+
+    // Tenant-scoped branding uploads: logos & favicons ONLY
+    // Strict MIME whitelist, 1 MB max size, Client Admin write-only, tenant member read-only
+    match /companies/{companyId}/branding/{fileName} {
+      allow read: if isValidCompanyId(companyId) &&
+        isSafeBrandFileName(fileName) &&
+        isActiveCompanyMember(companyId);
+
+      allow write: if isValidCompanyId(companyId) &&
+        isSafeBrandFileName(fileName) &&
+        isCompanyAdmin(companyId) &&
+        request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 1048576 &&
+        request.resource.contentType in ['image/png', 'image/jpeg', 'image/webp'];
+
+      allow delete: if isValidCompanyId(companyId) &&
+        isSafeBrandFileName(fileName) &&
+        isCompanyAdmin(companyId);
+    }
+  }
+}

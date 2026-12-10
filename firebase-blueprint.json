@@ -1,0 +1,2302 @@
+{
+  "entities": {
+    "PlatformAdmin": {
+      "title": "PlatformAdmin",
+      "description": "Authorized Neonage Super Admin record.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "active", "createdAt"]
+    },
+    "UserMembership": {
+      "title": "UserMembership",
+      "description": "Server- and rule-verified mapping from Firebase Auth UID to active client company and role.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["client_admin", "sales_manager", "sales_executive"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "inactive"]
+        },
+        "inviteId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "companyId",
+        "role",
+        "status",
+        "inviteId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CompanyInvite": {
+      "title": "CompanyInvite",
+      "description": "Pre-authorized invitation allowing an invited email to claim a specific role inside a specific client company.",
+      "type": "object",
+      "properties": {
+        "inviteId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "designation": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "joiningDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["client_admin", "sales_manager", "sales_executive"]
+        },
+        "employeeWorkType": {
+          "type": "string",
+          "enum": ["office_sales", "field_sales", "hybrid_sales"]
+        },
+        "employeeCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "reportingManagerUid": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "reportingManagerName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "teamName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "branchName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "claimed", "revoked"]
+        },
+        "invitedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "claimedByUid": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "inviteId",
+        "email",
+        "displayName",
+        "designation",
+        "companyId",
+        "role",
+        "status",
+        "invitedByUid",
+        "claimedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PublicBranding": {
+      "title": "PublicBranding",
+      "description": "Minimal non-PII public brand identity for company-specific sign-in screens (get-by-ID only; listing denied).",
+      "type": "object",
+      "properties": {
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "logoUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "faviconUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "logoBase64": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 85000
+        },
+        "logoMime": {
+          "type": "string",
+          "enum": ["", "image/png", "image/jpeg", "image/webp"]
+        },
+        "faviconBase64": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 35000
+        },
+        "faviconMime": {
+          "type": "string",
+          "enum": ["", "image/png", "image/jpeg", "image/webp"]
+        },
+        "brandPrimaryColor": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "brandAccentColor": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "companyId",
+        "name",
+        "logoUrl",
+        "faviconUrl",
+        "brandPrimaryColor",
+        "brandAccentColor",
+        "updatedAt"
+      ]
+    },
+    "BrandingAssets": {
+      "title": "BrandingAssets",
+      "description": "Tenant-scoped resized company logo and favicon binary payloads used as a zero-billing fallback when Firebase Storage is not enabled.",
+      "type": "object",
+      "properties": {
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "logoBase64": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 85000
+        },
+        "logoMime": {
+          "type": "string",
+          "enum": ["", "image/png", "image/jpeg", "image/webp"]
+        },
+        "faviconBase64": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 35000
+        },
+        "faviconMime": {
+          "type": "string",
+          "enum": ["", "image/png", "image/jpeg", "image/webp"]
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "companyId",
+        "logoBase64",
+        "logoMime",
+        "faviconBase64",
+        "faviconMime",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "Company": {
+      "title": "Company",
+      "description": "Independent white-label tenant company configuration, branding, locale, subscription state, and aggregate usage metrics.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "industry": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "companyEmail": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "companyPhone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "timezone": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["INR", "USD", "AED", "GBP", "EUR", "SGD"]
+        },
+        "logoUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "faviconUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "brandPrimaryColor": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "brandAccentColor": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended"]
+        },
+        "subscriptionStatus": {
+          "type": "string",
+          "enum": ["trial", "active", "expiring_soon", "expired", "suspended", "past_due"]
+        },
+        "planName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "renewalDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "subscriptionStartDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "subscriptionExpiryDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "subscriptionAmountInr": {
+          "type": "number"
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["paid", "pending", "overdue", "trial", "waived"]
+        },
+        "enabledIntegrations": {
+          "type": "array"
+        },
+        "workforceModuleEnabled": {
+          "type": "boolean"
+        },
+        "suspensionReason": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "suspendedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "maxUsers": {
+          "type": "integer"
+        },
+        "activeUserCount": {
+          "type": "integer"
+        },
+        "leadCount": {
+          "type": "integer"
+        },
+        "pipelineStages": {
+          "type": "array"
+        },
+        "hotFollowUpHours": {
+          "type": "integer"
+        },
+        "warmFollowUpDays": {
+          "type": "integer"
+        },
+        "coldFollowUpDays": {
+          "type": "integer"
+        },
+        "dataRetentionDays": {
+          "type": "integer"
+        },
+        "archivedLeadRetentionDays": {
+          "type": "integer"
+        },
+        "adminEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "adminName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "industry",
+        "city",
+        "logoUrl",
+        "brandPrimaryColor",
+        "brandAccentColor",
+        "status",
+        "subscriptionStatus",
+        "planName",
+        "renewalDate",
+        "maxUsers",
+        "activeUserCount",
+        "leadCount",
+        "pipelineStages",
+        "adminEmail",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CompanyMember": {
+      "title": "CompanyMember",
+      "description": "Tenant-scoped employee record inside a client company.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "designation": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "joiningDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "role": {
+          "type": "string",
+          "enum": ["client_admin", "sales_manager", "sales_executive"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "invited", "inactive"]
+        },
+        "employeeWorkType": {
+          "type": "string",
+          "enum": ["office_sales", "field_sales", "hybrid_sales"]
+        },
+        "employeeCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "reportingManagerUid": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "reportingManagerName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "teamName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "branchName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "companyId",
+        "uid",
+        "email",
+        "displayName",
+        "designation",
+        "phone",
+        "role",
+        "status",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CompanyAuditLog": {
+      "title": "CompanyAuditLog",
+      "description": "Append-only company-scoped administrative audit log readable and writable exclusively by active Client Administrators of that company.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "action": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["branding", "pipeline", "member", "invite", "settings", "import", "integration", "privacy"]
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "companyId",
+        "actorUid",
+        "actorEmail",
+        "action",
+        "targetType",
+        "targetId",
+        "summary",
+        "createdAt"
+      ]
+    },
+    "Lead": {
+      "title": "Lead",
+      "description": "Tenant-isolated customer lead record with full 20-field profile, separate lead_temperature classification, archive state, and duplicate-check keys. Strictly inaccessible to other tenants and inaccessible to platform Super Admin by default.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "companyOrOrg": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "alternatePhone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "city": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "productInterest": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "source": {
+          "type": "string",
+          "enum": ["Meta Ads", "Google Ads", "Website", "Walk-in", "Referral", "Phone Inquiry", "Partner", "Campaign", "Other"]
+        },
+        "campaignName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "stage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "lead_temperature": {
+          "type": "string",
+          "enum": ["unclassified", "cold", "warm", "hot"]
+        },
+        "temperature": {
+          "type": "string",
+          "enum": ["unclassified", "cold", "warm", "hot"]
+        },
+        "expectedDealValue": {
+          "type": "number"
+        },
+        "convertedDealValue": {
+          "type": "number"
+        },
+        "dealValueInr": {
+          "type": "number"
+        },
+        "assignedToUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "assignedToName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "nextFollowUpAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "lastContactedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "notesSummary": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "lostReason": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "won", "lost"]
+        },
+        "isArchived": {
+          "type": "boolean"
+        },
+        "archivedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "phoneNormalized": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "emailNormalized": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "optOutCall": {
+          "type": "boolean"
+        },
+        "optOutWhatsApp": {
+          "type": "boolean"
+        },
+        "optOutEmail": {
+          "type": "boolean"
+        },
+        "doNotContact": {
+          "type": "boolean"
+        },
+        "preferredChannel": {
+          "type": "string",
+          "enum": ["any", "call", "whatsapp", "email"]
+        },
+        "followUpDateAgreed": {
+          "type": "boolean"
+        },
+        "metaLeadId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "metaPageId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "metaFormId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "metaFormName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "metaAdId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "metaAdName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "metaCampaignId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "metaPlatform": {
+          "type": "string",
+          "enum": ["facebook", "instagram", "unknown"]
+        },
+        "googleLeadId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "googleFormId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "googleCampaignId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "googleAdGroupId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "googleCreativeId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "utmSource": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "utmMedium": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "utmCampaign": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "utmContent": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "utmTerm": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "gclid": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 150
+        },
+        "consentGiven": {
+          "type": "boolean"
+        },
+        "consentText": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "companyId",
+        "fullName",
+        "companyOrOrg",
+        "email",
+        "phone",
+        "source",
+        "stage",
+        "temperature",
+        "dealValueInr",
+        "assignedToUid",
+        "assignedToName",
+        "nextFollowUpAt",
+        "notesSummary",
+        "status",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeadInteraction": {
+      "title": "LeadInteraction",
+      "description": "Immutable interaction note and activity timeline entry logged against a lead within a company.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "leadId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "leadAssigneeUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["call", "meeting", "email", "whatsapp", "note", "activity"]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 2000
+        },
+        "outcome": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "companyId",
+        "leadId",
+        "leadAssigneeUid",
+        "channel",
+        "summary",
+        "outcome",
+        "authorUid",
+        "authorName",
+        "createdAt"
+      ]
+    },
+    "FollowUp": {
+      "title": "FollowUp",
+      "description": "Scheduled follow-up task tied to a company lead.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "leadId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "leadName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "assignedToUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "assignedToName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "dueAt": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 40
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "call",
+            "whatsapp",
+            "email",
+            "meeting",
+            "demo",
+            "test_drive",
+            "general_followup",
+            "proposal",
+            "check_in"
+          ]
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "medium", "high"]
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "completed", "cancelled"]
+        },
+        "dedupeKey": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "autoGenerated": {
+          "type": "boolean"
+        },
+        "isCustomerAgreed": {
+          "type": "boolean"
+        },
+        "leadTemperature": {
+          "type": "string",
+          "enum": ["unclassified", "cold", "warm", "hot"]
+        },
+        "completedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "cancelledReason": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "companyId",
+        "leadId",
+        "leadName",
+        "assignedToUid",
+        "assignedToName",
+        "dueAt",
+        "type",
+        "note",
+        "status",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ImportHistory": {
+      "title": "ImportHistory",
+      "description": "Append-only tenant-scoped audit record of bulk lead imports (metadata and counts only; source files are never permanently stored).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "fileFormat": {
+          "type": "string",
+          "enum": ["csv", "xlsx", "google_sheets"]
+        },
+        "importedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "importedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "importedByEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "totalRows": {
+          "type": "integer"
+        },
+        "importedCount": {
+          "type": "integer"
+        },
+        "updatedCount": {
+          "type": "integer"
+        },
+        "duplicateCount": {
+          "type": "integer"
+        },
+        "failedCount": {
+          "type": "integer"
+        },
+        "duplicateMode": {
+          "type": "string",
+          "enum": ["skip", "update_selected"]
+        },
+        "updatedFields": {
+          "type": "array"
+        },
+        "assignmentMode": {
+          "type": "string",
+          "enum": ["selected_executive", "unassigned", "mapped_column"]
+        },
+        "assignedToName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "status": {
+          "type": "string",
+          "enum": ["completed", "partial", "failed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "companyId",
+        "fileName",
+        "fileFormat",
+        "importedByUid",
+        "importedByName",
+        "importedByEmail",
+        "totalRows",
+        "importedCount",
+        "updatedCount",
+        "duplicateCount",
+        "failedCount",
+        "duplicateMode",
+        "updatedFields",
+        "assignmentMode",
+        "assignedToName",
+        "status",
+        "createdAt"
+      ]
+    },
+    "PlatformAuditLog": {
+      "title": "PlatformAuditLog",
+      "description": "Append-only platform audit log readable and writable exclusively by Neonage Super Admins.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "action": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["company", "member", "subscription", "security"]
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "actorUid",
+        "actorEmail",
+        "action",
+        "targetType",
+        "targetId",
+        "summary",
+        "createdAt"
+      ]
+    },
+    "InAppNotification": {
+      "title": "InAppNotification",
+      "description": "Tenant- and recipient-scoped in-app sales alert for lead assignments and high-priority hot lead follow-ups.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recipientUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "lead_assigned",
+            "followup_due_today",
+            "followup_overdue",
+            "hot_lead_priority",
+            "hot_lead_overdue"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "message": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 500
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "medium", "high"]
+        },
+        "leadId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "leadName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "followUpId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "isRead": {
+          "type": "boolean"
+        },
+        "readAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "dedupeKey": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "companyId",
+        "recipientUid",
+        "type",
+        "title",
+        "message",
+        "priority",
+        "leadId",
+        "leadName",
+        "isRead",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MetaIntegration": {
+      "title": "MetaIntegration",
+      "description": "Tenant-scoped non-secret Meta Lead Ads integration configuration (Page/form bindings, field mapping, assignment rules, connection health). Never stores OAuth access tokens or app secrets.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["meta_ads"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["setup_required", "disconnected", "connected", "error"]
+        },
+        "metaUserId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "metaAccountName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "connectedPageId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "connectedPageName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "instagramAccountUsername": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "webhookSubscribed": {
+          "type": "boolean"
+        },
+        "selectedFormId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "selectedFormName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "fieldMapping": {
+          "type": "object"
+        },
+        "assignmentMode": {
+          "type": "string",
+          "enum": ["automatic", "manual"]
+        },
+        "automaticStrategy": {
+          "type": "string",
+          "enum": ["default_executive", "round_robin"]
+        },
+        "defaultAssigneeUid": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "defaultAssigneeName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "lastLeadReceivedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "lastLeadName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "lastLeadId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "totalLeadsCaptured": {
+          "type": "integer"
+        },
+        "lastRealTestAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "lastRealTestStatus": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "lastSyntheticTestAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "lastSyntheticTestStatus": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "companyId",
+        "provider",
+        "status",
+        "metaUserId",
+        "metaAccountName",
+        "connectedPageId",
+        "connectedPageName",
+        "instagramAccountUsername",
+        "webhookSubscribed",
+        "selectedFormId",
+        "selectedFormName",
+        "fieldMapping",
+        "assignmentMode",
+        "automaticStrategy",
+        "defaultAssigneeUid",
+        "defaultAssigneeName",
+        "lastLeadReceivedAt",
+        "lastLeadName",
+        "lastLeadId",
+        "totalLeadsCaptured",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GoogleAdsIntegration": {
+      "title": "GoogleAdsIntegration",
+      "description": "Tenant-scoped non-secret Google Ads lead-form webhook configuration (opaque endpoint ID, masked key hint, field mapping, assignment rules). Never stores raw webhook secret keys.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["google_ads"]
+        },
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["google_ads"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["not_configured", "awaiting_verification", "connected", "error"]
+        },
+        "endpointId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "keyConfigured": {
+          "type": "boolean"
+        },
+        "keyHint": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "defaultCampaignName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "fieldMapping": {
+          "type": "object"
+        },
+        "assignmentMode": {
+          "type": "string",
+          "enum": ["automatic", "manual"]
+        },
+        "automaticStrategy": {
+          "type": "string",
+          "enum": ["default_executive", "round_robin"]
+        },
+        "defaultAssigneeUid": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "defaultAssigneeName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "lastSubmissionAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "lastLeadId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "totalLeadsCaptured": {
+          "type": "integer"
+        },
+        "lastTestAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "lastTestStatus": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "companyId",
+        "provider",
+        "status",
+        "endpointId",
+        "keyConfigured",
+        "keyHint",
+        "defaultCampaignName",
+        "fieldMapping",
+        "assignmentMode",
+        "automaticStrategy",
+        "defaultAssigneeUid",
+        "defaultAssigneeName",
+        "lastSubmissionAt",
+        "lastLeadId",
+        "totalLeadsCaptured",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WebsiteCaptureIntegration": {
+      "title": "WebsiteCaptureIntegration",
+      "description": "Tenant-scoped public website enquiry form capture configuration (opaque publishable form token, allowed origins, consent & spam settings, assignment rules). Never stores private API keys.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["website_capture"]
+        },
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["website_capture"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["not_configured", "ready", "connected", "disabled"]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "formToken": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "formLabel": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "allowedOrigins": {
+          "type": "array"
+        },
+        "requireConsent": {
+          "type": "boolean"
+        },
+        "honeypotEnabled": {
+          "type": "boolean"
+        },
+        "defaultCampaignName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "assignmentMode": {
+          "type": "string",
+          "enum": ["automatic", "manual"]
+        },
+        "automaticStrategy": {
+          "type": "string",
+          "enum": ["default_executive", "round_robin"]
+        },
+        "defaultAssigneeUid": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "defaultAssigneeName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "lastSubmissionAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "lastLeadId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "totalLeadsCaptured": {
+          "type": "integer"
+        },
+        "spamBlockedCount": {
+          "type": "integer"
+        },
+        "rateLimitedCount": {
+          "type": "integer"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "companyId",
+        "provider",
+        "status",
+        "enabled",
+        "formToken",
+        "formLabel",
+        "allowedOrigins",
+        "requireConsent",
+        "honeypotEnabled",
+        "defaultCampaignName",
+        "assignmentMode",
+        "automaticStrategy",
+        "defaultAssigneeUid",
+        "defaultAssigneeName",
+        "lastSubmissionAt",
+        "lastLeadId",
+        "totalLeadsCaptured",
+        "spamBlockedCount",
+        "rateLimitedCount",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "IntegrationEvent": {
+      "title": "IntegrationEvent",
+      "description": "Tenant-scoped integration delivery, retry, spam/rate-limit, and failure event log (sanitized diagnostic metadata only; no PII or secrets).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["meta_ads", "google_ads", "website_capture"]
+        },
+        "eventType": {
+          "type": "string",
+          "enum": ["live_webhook", "synthetic_test", "oauth", "api_error", "public_form", "spam_blocked", "rate_limited"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["processed", "duplicate_skipped", "retrying", "failed", "resolved"]
+        },
+        "providerLeadId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "pageId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "formId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "errorCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "errorMessage": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "retryCount": {
+          "type": "integer"
+        },
+        "isSynthetic": {
+          "type": "boolean"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "companyId",
+        "provider",
+        "eventType",
+        "status",
+        "providerLeadId",
+        "pageId",
+        "formId",
+        "errorCode",
+        "errorMessage",
+        "retryCount",
+        "isSynthetic",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkforceState": {
+      "title": "WorkforceState",
+      "description": "Per-employee transactional pointer preventing duplicate active attendance sessions, overlapping breaks, and overlapping field meetings.",
+      "type": "object",
+      "properties": {
+        "employeeUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "activeAttendanceSessionId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "activeBreakId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "activeMeetingId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employeeUid", "companyId", "activeAttendanceSessionId", "activeBreakId", "activeMeetingId", "updatedAt"]
+    },
+    "AttendanceSession": {
+      "title": "AttendanceSession",
+      "description": "Tenant-scoped employee attendance session with server timestamps, break deductions, and optional check-in/out geolocation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "employeeUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "employeeCode": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "employeeWorkType": { "type": "string", "enum": ["office_sales", "field_sales", "hybrid_sales"] },
+        "reportingManagerUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "teamId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "branchName": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "attendanceDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "checkInIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "checkOutIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "isActive": { "type": "boolean" },
+        "activeBreakId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "totalBreakMinutes": { "type": "number" },
+        "grossWorkingMinutes": { "type": "number" },
+        "netWorkingMinutes": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["present", "late", "half_day", "absent", "on_leave", "holiday", "weekly_off", "incomplete_attendance", "pending_review"]
+        },
+        "isLate": { "type": "boolean" },
+        "lateMinutes": { "type": "number" },
+        "requiresReview": { "type": "boolean" },
+        "reviewNote": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "correctionCount": { "type": "integer" },
+        "lastCorrectionId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "originalCheckInIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "originalCheckOutIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "employeeUid", "employeeName", "employeeWorkType", "attendanceDate", "checkInIso", "isActive", "status", "createdAt", "updatedAt"]
+    },
+    "BreakSession": {
+      "title": "BreakSession",
+      "description": "Tenant-scoped employee break interval linked to an attendance session.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "attendanceSessionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "employeeUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "reportingManagerUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "teamId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "attendanceDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "breakType": { "type": "string", "enum": ["lunch", "tea", "personal", "other"] },
+        "startedAtIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "endedAtIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "durationMinutes": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "note": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "attendanceSessionId", "employeeUid", "employeeName", "attendanceDate", "breakType", "isActive", "createdAt", "updatedAt"]
+    },
+    "EmployeeActivityEvent": {
+      "title": "EmployeeActivityEvent",
+      "description": "Append-only employee CRM, attendance, break, field visit, and authentication activity log (never stores credentials or tokens).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "employeeUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "reportingManagerUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "teamId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "activityDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "eventType": { "type": "string" },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "employeeUid", "employeeName", "activityDate", "eventType", "summary", "createdAt"]
+    },
+    "FieldMeeting": {
+      "title": "FieldMeeting",
+      "description": "Tenant-scoped customer field sales meeting with server-timestamp start/end tracking and explicit-action GPS capture.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "leadId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "leadName": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "meetingTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "assignedEmployeeUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "assignedEmployeeName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "reportingManagerUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "scheduledDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"] },
+        "status": { "type": "string", "enum": ["scheduled", "in_progress", "awaiting_remarks", "completed", "rescheduled", "cancelled", "missed"] },
+        "durationMinutes": { "type": "number" },
+        "reportProcessed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "customerName", "meetingTitle", "assignedEmployeeUid", "assignedEmployeeName", "scheduledDate", "priority", "status", "createdAt", "updatedAt"]
+    },
+    "MeetingReport": {
+      "title": "MeetingReport",
+      "description": "Mandatory post-meeting report (supports draft saving; final submission completes meeting and updates associated lead/follow-up).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "meetingId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "employeeUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "isDraft": { "type": "boolean" },
+        "customerMet": { "type": "boolean" },
+        "outcome": { "type": "string" },
+        "detailedRemarks": { "type": "string", "minLength": 0, "maxLength": 3000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "meetingId", "employeeUid", "isDraft", "customerMet", "outcome", "createdAt", "updatedAt"]
+    },
+    "AttendanceSettings": {
+      "title": "AttendanceSettings",
+      "description": "Tenant-level attendance, shift, grace period, branch, location policy, approval, and retention settings.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["default"] },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "timezone": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "officeStartTime": { "type": "string", "minLength": 5, "maxLength": 5 },
+        "officeEndTime": { "type": "string", "minLength": 5, "maxLength": 5 },
+        "locationCaptureMode": { "type": "string", "enum": ["off", "optional", "required_with_exception"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "timezone", "officeStartTime", "officeEndTime", "locationCaptureMode", "updatedAt"]
+    },
+    "AttendanceCorrectionRequest": {
+      "title": "AttendanceCorrectionRequest",
+      "description": "Audited attendance/break/meeting correction workflow preserving original, requested, and approved values.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "employeeUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetType": { "type": "string", "enum": ["attendance_session", "break_session", "field_meeting"] },
+        "requestType": { "type": "string" },
+        "reason": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "employeeUid", "targetType", "requestType", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "EmployeeTeam": {
+      "title": "EmployeeTeam",
+      "description": "Tenant-scoped sales team assigned to a branch and reporting manager.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "name", "createdAt", "updatedAt"]
+    },
+    "CompanyHoliday": {
+      "title": "CompanyHoliday",
+      "description": "Tenant-scoped holiday calendar entry used in attendance status calculation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "date", "name", "createdAt"]
+    },
+    "ApprovedLeaveRecord": {
+      "title": "ApprovedLeaveRecord",
+      "description": "Tenant-scoped approved employee leave range used in attendance status calculation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "employeeUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "startDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "endDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "leaveType": { "type": "string", "enum": ["casual", "sick", "earned", "unpaid", "other"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "employeeUid", "startDate", "endDate", "leaveType", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/platformAdmins/{uid}": {
+      "schema": { "$ref": "#/entities/PlatformAdmin" },
+      "description": "Authorized Neonage platform administrators."
+    },
+    "/userMemberships/{uid}": {
+      "schema": { "$ref": "#/entities/UserMembership" },
+      "description": "Per-user verified active tenant membership and role lookup."
+    },
+    "/companyInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/CompanyInvite" },
+      "description": "Pre-authorized user invitations scoped to a specific company and role."
+    },
+    "/publicBranding/{companyId}": {
+      "schema": { "$ref": "#/entities/PublicBranding" },
+      "description": "Non-PII public brand identity for company-specific login screens (get-by-ID only)."
+    },
+    "/companies/{companyId}": {
+      "schema": { "$ref": "#/entities/Company" },
+      "description": "Independent tenant company records, branding, locale, and aggregate usage counts."
+    },
+    "/companies/{companyId}/brandingAssets/{assetId}": {
+      "schema": { "$ref": "#/entities/BrandingAssets" },
+      "description": "Tenant-scoped resized logo and favicon fallback payloads."
+    },
+    "/companies/{companyId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/CompanyMember" },
+      "description": "Tenant-scoped employees and invited staff for a company."
+    },
+    "/companies/{companyId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/CompanyAuditLog" },
+      "description": "Append-only company administrative audit trail."
+    },
+    "/companies/{companyId}/leads/{leadId}": {
+      "schema": { "$ref": "#/entities/Lead" },
+      "description": "Tenant-isolated customer leads (inaccessible to other tenants and to Super Admin by default)."
+    },
+    "/companies/{companyId}/interactions/{interactionId}": {
+      "schema": { "$ref": "#/entities/LeadInteraction" },
+      "description": "Immutable interaction timeline notes for leads within a company."
+    },
+    "/companies/{companyId}/followups/{followupId}": {
+      "schema": { "$ref": "#/entities/FollowUp" },
+      "description": "Tenant-scoped scheduled follow-up reminders tied to company leads."
+    },
+    "/companies/{companyId}/importHistory/{importId}": {
+      "schema": { "$ref": "#/entities/ImportHistory" },
+      "description": "Append-only bulk lead import execution history (counts & settings only; no raw files stored)."
+    },
+    "/companies/{companyId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/InAppNotification" },
+      "description": "Tenant- and recipient-scoped in-app notifications for lead assignments and hot lead alerts."
+    },
+    "/companies/{companyId}/integrations/{integrationId}": {
+      "schema": { "$ref": "#/entities/MetaIntegration" },
+      "description": "Tenant-scoped non-secret integration configurations for meta_ads, google_ads, and website_capture (zero OAuth tokens or webhook keys stored here)."
+    },
+    "/companies/{companyId}/integrationEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/IntegrationEvent" },
+      "description": "Tenant-scoped integration delivery, retry, and failed event audit logs."
+    },
+    "/companies/{companyId}/workforce_states/{employeeUid}": {
+      "schema": { "$ref": "#/entities/WorkforceState" },
+      "description": "Per-employee atomic state pointer enforcing single active attendance session, break, and meeting (ZERO Super Admin access)."
+    },
+    "/companies/{companyId}/attendance_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/AttendanceSession" },
+      "description": "Tenant-scoped employee attendance sessions with server timestamps and optional GPS (ZERO Super Admin access)."
+    },
+    "/companies/{companyId}/break_sessions/{breakId}": {
+      "schema": { "$ref": "#/entities/BreakSession" },
+      "description": "Tenant-scoped employee break records linked to attendance sessions (ZERO Super Admin access)."
+    },
+    "/companies/{companyId}/employee_activity_events/{eventId}": {
+      "schema": { "$ref": "#/entities/EmployeeActivityEvent" },
+      "description": "Append-only employee authentication, attendance, meeting, and CRM activity events (ZERO Super Admin access)."
+    },
+    "/companies/{companyId}/field_meetings/{meetingId}": {
+      "schema": { "$ref": "#/entities/FieldMeeting" },
+      "description": "Tenant-scoped field sales customer meetings and visit lifecycle records (ZERO Super Admin access)."
+    },
+    "/companies/{companyId}/meeting_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/MeetingReport" },
+      "description": "Tenant-scoped mandatory post-meeting reports and drafts (ZERO Super Admin access)."
+    },
+    "/companies/{companyId}/attendance_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AttendanceSettings" },
+      "description": "Tenant-scoped attendance, shift, branch, location capture, approval, and retention policy (ZERO Super Admin access)."
+    },
+    "/companies/{companyId}/attendance_correction_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/AttendanceCorrectionRequest" },
+      "description": "Audited attendance, break, and field visit correction requests and approval history (ZERO Super Admin access)."
+    },
+    "/companies/{companyId}/employee_teams/{teamId}": {
+      "schema": { "$ref": "#/entities/EmployeeTeam" },
+      "description": "Tenant-scoped sales teams and reporting manager hierarchy (ZERO Super Admin access)."
+    },
+    "/companies/{companyId}/holidays/{holidayId}": {
+      "schema": { "$ref": "#/entities/CompanyHoliday" },
+      "description": "Tenant-scoped company holiday calendar (ZERO Super Admin access)."
+    },
+    "/companies/{companyId}/approved_leave_records/{leaveId}": {
+      "schema": { "$ref": "#/entities/ApprovedLeaveRecord" },
+      "description": "Tenant-scoped approved employee leave records (ZERO Super Admin access)."
+    },
+    "/platformAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/PlatformAuditLog" },
+      "description": "Append-only platform administration audit log."
+    }
+  }
+}
