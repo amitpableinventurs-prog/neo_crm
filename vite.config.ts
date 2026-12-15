@@ -34,6 +34,8 @@ export default defineConfig(() => {
       },
     },
     server: {
+      // Hosts allowed to reach the Vite dev server (npm run dev). Production (npm start) does not use it.
+      allowedHosts: ['neonage.co.in', 'new-crm.neonage.co.in'],
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
