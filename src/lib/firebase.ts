@@ -1,5 +1,5 @@
 /**
- * Data layer entry point. The app now runs on a local MongoDB backend: these exports keep the
+ * Data layer entry point. The app now runs on a self-hosted PostgreSQL backend: these exports keep the
  * original Firebase-shaped names so the rest of the codebase is unchanged.
  */
 import { auth, GoogleAuthProvider } from './db/auth';

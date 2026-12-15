@@ -66,7 +66,7 @@ describe('server data rules (validators read from firestore.rules)', () => {
     expect(rules.check(LEAD_PATH, null, lead({ id: 'lead_999' }))).toMatch(/document id/);
   });
 
-  it('blocks field names that are unsafe for MongoDB', () => {
+  it('blocks field names that are unsafe for the storage encoding', () => {
     expect(rules.check(LEAD_PATH, null, lead({ $where: '1' }))).toMatch(/not allowed/);
     expect(rules.check(LEAD_PATH, null, lead({ 'a.b': 1 }))).toMatch(/not allowed/);
     expect(rules.check(LEAD_PATH, null, lead({ _id: 'x' }))).toMatch(/reserved/);

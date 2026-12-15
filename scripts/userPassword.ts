@@ -4,8 +4,8 @@
  *   npm run user:password -- <email> <new-password> [display name]
  */
 import 'dotenv/config';
-import { connectMongo, MONGODB_DB, MONGODB_URI } from '../server/mongo/store.ts';
-import { createUser, findUserByEmail, initLocalAuth, setUserPassword } from '../server/mongo/localAuth.ts';
+import { closeDatabase, connectDatabase, describeDatabase } from '../server/db/pg.ts';
+import { createUser, findUserByEmail, initLocalAuth, setUserPassword } from '../server/db/localAuth.ts';
 
 async function main(): Promise<void> {
   const [email, password, ...nameParts] = process.argv.slice(2);
@@ -13,7 +13,7 @@ async function main(): Promise<void> {
     console.error('Usage: npm run user:password -- <email> <new-password> [display name]');
     process.exit(1);
   }
-  await connectMongo();
+  await connectDatabase();
   await initLocalAuth();
   if (await findUserByEmail(email)) {
     await setUserPassword(email, password);
@@ -22,8 +22,8 @@ async function main(): Promise<void> {
     const user = await createUser({ email, password, displayName: nameParts.join(' ') });
     console.log(`Account created for ${user.email} (uid ${user.uid}).`);
   }
-  console.log(`Database: ${MONGODB_URI}/${MONGODB_DB}`);
-  process.exit(0);
+  console.log(`Database: ${describeDatabase()}`);
+  await closeDatabase();
 }
 
 main().catch((err) => {

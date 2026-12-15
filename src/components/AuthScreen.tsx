@@ -499,7 +499,7 @@ export function AuthScreen() {
               <div className="p-3.5 rounded-lg bg-[#F5F7FA] border border-slate-200 flex gap-2.5">
                 <KeyRound className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
                 <span>
-                  Password reset emails are not sent in this local MongoDB build. Ask your company
+                  Password reset emails are not sent in this self-hosted build. Ask your company
                   administrator to reset your password, or run this on the server:
                 </span>
               </div>
@@ -511,7 +511,7 @@ export function AuthScreen() {
 
           <div className="mt-8 pt-6 border-t border-slate-200 text-xs text-slate-500 flex items-center justify-between">
             <span>{companyBrand ? companyBrand.name : 'Neonage Solutions Pvt. Ltd.'}</span>
-            <span>Local MongoDB Workspace</span>
+            <span>Self-Hosted PostgreSQL Workspace</span>
           </div>
         </div>
       </div>

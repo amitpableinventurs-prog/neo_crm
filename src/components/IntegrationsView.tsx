@@ -192,7 +192,7 @@ export function IntegrationsView({
               </h2>
             </div>
             <p className="text-xs text-slate-600 mt-1">
-              Secure email login, multi-tenant MongoDB storage, and server-side
+              Secure email login, multi-tenant PostgreSQL storage, and server-side
               webhook &amp; public form ingestion are active for{' '}
               <span className="font-medium">{company.name}</span>.
             </p>

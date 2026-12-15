@@ -1,6 +1,6 @@
 /**
  * Stand-in for `firebase/storage`, backed by the local server (/api/files). Images are stored
- * in MongoDB and served from /api/files/<id>, so uploaded logos work like normal image URLs.
+ * in PostgreSQL and served from /api/files/<id>, so uploaded logos work like normal image URLs.
  */
 import { BackendError, getStoredToken } from './api';
 

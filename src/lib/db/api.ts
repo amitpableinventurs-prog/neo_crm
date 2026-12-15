@@ -1,4 +1,4 @@
-/** Low-level HTTP client for the local MongoDB backend (/api/auth, /api/db). */
+/** Low-level HTTP client for the self-hosted PostgreSQL backend (/api/auth, /api/db). */
 
 const TOKEN_STORAGE_KEY = 'neonage_local_auth_token';
 

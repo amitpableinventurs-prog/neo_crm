@@ -8,24 +8,24 @@
 
 Neonage CRM uses a clean, low-cost two-tier web architecture with **zero LLM/AI API usage** in normal CRM operations:
 
-- **Frontend SPA (`src/`)**: React 19, TypeScript, Vite 8, Tailwind CSS v4, Recharts, Lucide icons, and Firebase Modular Web SDK v13 (`firebase/auth`, `firebase/firestore`, `firebase/storage`).
+- **Frontend SPA (`src/`)**: React 19, TypeScript, Vite 8, Tailwind CSS v4, Recharts and Lucide icons. Data access goes through a small Firestore-compatible client (`src/lib/db/*`) that calls the server's `/api/auth`, `/api/db` and `/api/files` endpoints.
   - Client-side CSV and native XLSX parser/exporter (`src/lib/leadImportExport.ts`, `fflate`) — avoids uploading raw customer spreadsheets to third-party servers.
-  - Strictly typed Firestore access layer (`src/services/crmService.ts`, `src/services/dashboardService.ts`) with bounded queries, cursor pagination, and short-TTL read caching.
+  - Strictly typed data access layer (`src/services/crmService.ts`, `src/services/dashboardService.ts`) with bounded queries, cursor pagination, and short-TTL read caching.
   - Runtime environment guard (`src/lib/runtimeEnv.ts`) that unconditionally disables synthetic demo company seeding, sample lead loading, and Super Admin QA shortcuts in production builds (`import.meta.env.PROD === true`).
-- **Backend Security & Integration Gateway (`server.ts`, `server/`)**: Express 4 on Node.js 22 serving the compiled Vite SPA and authenticated `/api/*` endpoints:
-  - Cryptographic Firebase ID token verification via `firebase-admin` / Identity Toolkit with server-side tenant membership, account suspension, and RBAC enforcement (`server/securityGuard.ts`).
+- **Backend Security & Integration Gateway (`server.ts`, `server/`)**: Express 4 on Node.js (22.18+) serving the compiled Vite SPA and authenticated `/api/*` endpoints:
+  - Email + password accounts with scrypt-hashed passwords and signed session tokens (`server/db/localAuth.ts`), plus server-side tenant membership, account suspension and RBAC checks on every read and write (`server/db/accessPolicy.ts`, `server.ts`).
   - Sliding-window rate limiting (`server/rateLimiter.ts`) across session, tenant API, integration, and public webhook routes.
   - Official **Meta Lead Ads** OAuth & HMAC-SHA256 webhook engine (`server/metaLeadAds.ts`), **Google Ads Lead Form** webhook engine (`server/googleAdsLeads.ts`), and **Website Lead Capture** endpoint with honeypot spam defense & UTM/GCLID capture (`server/websiteLeadCapture.ts`).
   - Production security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cache-Control: no-store` on `/api/*`, and `Strict-Transport-Security` in `NODE_ENV=production`).
-- **Database & Auth**: Firebase Authentication + Cloud Firestore with strict tenant-scoped security rules (`firestore.rules`) and storage rules (`storage.rules`).
+- **Database**: PostgreSQL (`server/db/*`). Documents keep their Firestore-style paths in a `documents` table (JSONB); logins, the session signing secret and uploaded images have their own tables. The field validators in `firestore.rules` are enforced by the server on every write (`server/db/dataRules.ts`); the file is not deployed anywhere.
 
 ---
 
 ## 2. Setup Instructions
 
 ### Prerequisites
-- Node.js `>= 22` and `npm`
-- Access to the Firebase project configured in `/firebase-applet-config.json` (or your own Firebase project for staging/production)
+- Node.js `>= 22.18` and `npm`
+- PostgreSQL for production. For local development nothing else is needed: with `DATABASE_URL` empty the server uses an embedded PostgreSQL (PGlite) in `./data/pglite`.
 
 ### Local Development
 1. Clone the repository and install dependencies:
@@ -46,6 +46,10 @@ Neonage CRM uses a clean, low-cost two-tier web architecture with **zero LLM/AI 
    npm run dev
    ```
 5. Open `http://localhost:3000` (or `http://localhost:3000/?company=<companyId>` to preview a tenant's white-label login screen).
+6. Create a login or reset a password from the command line (stop `npm run dev` first when using the embedded database):
+   ```bash
+   npm run user:password -- someone@example.com 'New-Password-123' "Display Name"
+   ```
 
 ### Sandbox Testing Mode (Local Dev Only)
 Synthetic demo company provisioning (`comp_apex_motors`, `comp_verdant_clinics`), sample lead loading, and Super Admin `QA as` shortcuts are **disabled by default** and **permanently blocked in production builds**. To opt in during local non-production development only, set `VITE_ENABLE_SANDBOX_TOOLS="true"` in your local `.env` (never in production).
@@ -62,7 +66,7 @@ All tenant business data is isolated under `companies/{companyId}/...` with matc
 | `platformAuditLogs/{logId}` | Platform | Immutable governance & commercial lifecycle audit trail (create-only by Super Admin; no updates/deletes). |
 | `publicBranding/{companyId}` | Public Read | Non-sensitive tenant branding (`name`, `logoUrl`, `faviconUrl`, brand colors) for pre-login white-label screens. |
 | `companies/{companyId}` | Tenant / Platform | Tenant profile, subscription lifecycle, seat limit (`maxUsers`), enabled integrations, pipeline stages, automation intervals, and retention policy. |
-| `userMemberships/{uid}` | Global Auth Lookup | Maps each Firebase Auth UID to exactly one `companyId`, `role`, and `status`. |
+| `userMemberships/{uid}` | Global Auth Lookup | Maps each login UID to exactly one `companyId`, `role`, and `status`. |
 | `companyInvites/{inviteId}` | Controlled Claim | Pending/claimed employee invites verified by matching authenticated email on first sign-in (zero passwords stored). |
 | `companies/{companyId}/members/{memberId}` | Tenant | Employee roster (`client_admin`, `sales_manager`, `sales_executive`), status, designation, and joining date. |
 | `companies/{companyId}/leads/{leadId}` | Tenant | Customer leads with normalized phone/email duplicate keys, temperature (`unclassified`, `cold`, `warm`, `hot`), sales stage, expected deal value, UTM/GCLID attribution, and soft-archive metadata. **Super Admin denied.** |
@@ -70,19 +74,19 @@ All tenant business data is isolated under `companies/{companyId}/...` with matc
 | `companies/{companyId}/interactions/{interactionId}` | Tenant | Append-only lead activity timeline (calls, stage moves, reassignments, notes). **Super Admin denied.** |
 | `companies/{companyId}/notifications/{notifId}` | Tenant | Recipient-scoped in-app alerts (assignments, hot-lead reminders, overdue tasks). |
 | `companies/{companyId}/auditLogs/{logId}` | Tenant | Immutable company-level security & operational audit log (imports, exports, erasures, settings changes). |
-| `companies/{companyId}/brandingAssets/{assetId}` | Tenant | Resized inline brand logo/favicon storage fallback when Firebase Storage is unavailable on Starter Tier. |
+| `companies/{companyId}/brandingAssets/{assetId}` | Tenant | Resized inline brand logo/favicon storage. Uploaded images are stored in the `stored_files` table and served from `/api/files/<id>`. |
 
-All 20 required composite indexes are tracked in `/firestore.indexes.json`.
+These paths are rows of the PostgreSQL `documents` table (`path`, `parent`, `data` JSONB).
 
 ---
 
 ## 4. User Roles
 
-Neonage CRM enforces a 4-tier RBAC model simultaneously in **Firestore Security Rules**, **Express server middleware**, and **React UI**:
+Neonage CRM enforces a 4-tier RBAC model simultaneously in the **server access policy** (`server/db/accessPolicy.ts`), **Express server middleware**, and **React UI**:
 
 | Role | Scope | Permissions | Restrictions |
 |---|---|---|---|
-| **Super Admin** (`super_admin`) | Platform-wide (`SuperAdminConsole`) | Create/edit/suspend/reactivate client companies, track subscriptions/payments, set `maxUsers` & enabled integrations, assign Client Admins, view `platformAuditLogs`, run isolation probes. | **Zero access to client lead PII, follow-ups, or interactions** (enforced in `firestore.rules` and `server/securityGuard.ts`). |
+| **Super Admin** (`super_admin`) | Platform-wide (`SuperAdminConsole`) | Create/edit/suspend/reactivate client companies, track subscriptions/payments, set `maxUsers` & enabled integrations, assign Client Admins, view `platformAuditLogs`, run isolation probes. | **Zero access to client lead PII, follow-ups, or interactions** (enforced in `server/db/accessPolicy.ts`). |
 | **Client Administrator** (`client_admin`) | Single `companyId` | Full company workspace access: all leads, bulk CSV/XLSX import & export, team management & invites (up to `maxUsers`), white-label branding, pipeline stages, integrations (Meta/Google/Website), reports, retention policy, tenant JSON backup & lead erasure. | Strictly locked to their own `companyId`; blocked immediately if company is suspended or subscription expired. |
 | **Sales Manager** (`sales_manager`) | Single `companyId` | View & edit all company leads, assign/reassign leads across executives, manage pipeline & follow-ups, import leads, view & export team reports. | Cannot modify company branding/settings, cannot configure integrations, cannot manage user invites/roles, cannot erase leads or change retention policy. |
 | **Sales Executive** (`sales_executive`) | Single `companyId` (assigned records only) | View & update **only leads assigned to their UID**, create new leads (assigned to self), move assigned leads across pipeline stages, manage own follow-ups, view personal dashboard KPIs. | Cannot read or modify unassigned or other executives' leads, cannot bulk-export CSVs, cannot access Settings, Users, or full team reports. |
@@ -93,34 +97,12 @@ Neonage CRM enforces a 4-tier RBAC model simultaneously in **Firestore Security 
 
 See `/PRODUCTION_PILOT_CHECKLIST.md` and `/DEPLOYMENT_AND_BACKUP_GUIDE.md` for the full 17-point pilot checklist and client onboarding runbook.
 
-### Option A: Google AI Studio Supported Workflow (Recommended for Pilot)
-1. Validate code, rules, and tests before publishing:
-   ```bash
-   npm run lint
-   npm test
-   npm run build
-   ```
-2. Deploy Firestore rules and composite indexes:
-   ```bash
-   firebase deploy --only firestore:rules,firestore:indexes --project <PROJECT_ID>
-   ```
-3. Use Google AI Studio's built-in **Share App** (Starter Tier, zero cost for core CRM) or **Deploy to Cloud Run** (Blaze tier for custom HTTPS domain, Secret Manager, and persistent webhooks) workflow.
-
-### Option B: Cloud Run Container Deployment (Blaze Tier)
-The repository includes a production multi-stage `/Dockerfile` (`node:22-slim`, non-root user, built SPA + Express gateway):
+Step-by-step hosting (MilesWeb cPanel / any Node.js host with PostgreSQL), data migration from the old MongoDB build, and backups are in `/DEPLOYMENT_AND_BACKUP_GUIDE.md`. In short:
 ```bash
-gcloud run deploy neonage-crm \
-  --source . \
-  --region asia-south1 \
-  --cpu 1 \
-  --memory 512Mi \
-  --min-instances 0 \
-  --max-instances 3 \
-  --concurrency 80 \
-  --timeout 60 \
-  --allow-unauthenticated \
-  --set-env-vars "NODE_ENV=production,APP_URL=https://<your-url>,BOOTSTRAP_SUPER_ADMIN_EMAIL=<admin-email>,ALLOW_SYNTHETIC_TESTS=false,META_GRAPH_API_VERSION=v21.0" \
-  --set-secrets "META_APP_ID=META_APP_ID:latest,META_APP_SECRET=META_APP_SECRET:latest,META_WEBHOOK_VERIFY_TOKEN=META_WEBHOOK_VERIFY_TOKEN:latest,META_TOKEN_ENCRYPTION_KEY=META_TOKEN_ENCRYPTION_KEY:latest"
+npm install
+npm run lint && npm test
+npm run build                      # frontend -> dist/
+NODE_ENV=production DATABASE_URL=postgres://... npm start
 ```
 
 ---
@@ -131,10 +113,14 @@ All variables are listed in `/.env.example`. Never commit real values to Git and
 
 | Variable Name | Scope | Required? | Purpose |
 |---|---|---|---|
-| `NODE_ENV` | Server | Yes (Prod) | Set to `production` in Cloud Run to enable HSTS, production static serving, and strict test guards. |
-| `PORT` | Server | Optional | Listening port (defaults to `3000`; automatically injected by Cloud Run). |
+| `NODE_ENV` | Server | Yes (Prod) | Set to `production` to enable HSTS, production static serving, and strict test guards. |
+| `DATABASE_URL` | Server Secret | Yes (Prod) | PostgreSQL connection string, e.g. `postgres://user:password@localhost:5432/neonage_crm`. Empty in development = embedded PGlite in `./data/pglite`. |
+| `PG_POOL_MAX` | Server | Optional | Maximum PostgreSQL connections per server process (default `10`). |
+| `LOCAL_AUTH_SECRET` | Server Secret | Optional | Fixed session-token signing secret (≥ 32 chars). If unset, one is generated once and kept in the database. |
+| `SEED_SUPER_ADMIN_EMAIL` / `SEED_SUPER_ADMIN_PASSWORD` | Server Secret | Recommended | Super Admin login created on first start if it does not exist. Change the password after first sign-in. |
+| `PORT` | Server | Optional | Listening port (defaults to `3000`; injected by most Node.js hosts). |
 | `APP_URL` | Server | Yes (Prod) | Public HTTPS origin (no trailing slash) used for OAuth callbacks and webhook URL generation. |
-| `BOOTSTRAP_SUPER_ADMIN_EMAIL` | Server | Yes | Verified Google account email allowed to bootstrap the initial `/platformAdmins/{uid}` record. No password is ever stored. |
+| `BOOTSTRAP_SUPER_ADMIN_EMAIL` | Server | Yes | Comma-separated emails allowed to bootstrap the initial `/platformAdmins/{uid}` record. These accounts cannot self-register; set their password with `npm run user:password`. |
 | `ALLOW_SYNTHETIC_TESTS` | Server | Optional | Must be `false` (default) in production; blocks `/api/integrations/*/synthetic-test` and `/test` routes. |
 | `META_APP_ID` | Server Secret | Meta Ads only | Official Meta Business App ID. |
 | `META_APP_SECRET` | Server Secret | Meta Ads only | Official Meta App Secret used for OAuth exchange and `X-Hub-Signature-256` HMAC verification. |
@@ -147,43 +133,39 @@ All variables are listed in `/.env.example`. Never commit real values to Git and
 
 ## 7. Backup Process
 
-1. **In-App Tenant Backup (Starter Tier & Blaze)**:
-   - Client Administrators can navigate to **Settings → Data Privacy, Retention & Backup → Download Tenant Backup (JSON)** to export an integrity-checked (`SHA-256` checksum, schema v1.0) snapshot of their company profile, members, invites, leads, follow-ups, interactions, and audit logs.
-   - Integrity verification helper: `validateTenantBackupPayload()` in `src/lib/backupRestore.ts`.
-2. **Managed Firestore Backups & GCS Exports (Blaze Production)**:
-   - Enable daily managed Firestore backups (7–30 day retention) in Google Cloud Console.
-   - Export full snapshots to a private regional Cloud Storage bucket:
-     ```bash
-     gcloud firestore export gs://<BACKUP_BUCKET>/backups/$(date +%Y-%m-%d) \
-       --database="ai-studio-f0fcd93c-844d-4300-8e35-99505990e8ef" \
-       --project="<PROJECT_ID>"
-     ```
-   - Restore drills must always be tested against a **non-production staging project** first. Full recovery steps are documented in `/DEPLOYMENT_AND_BACKUP_GUIDE.md`.
+1. **Full database backup** (all tables, including logins and uploaded files; keep the files secret):
+   ```bash
+   npm run db:backup                                   # backups/neonage_crm-<time>.json.gz
+   npm run db:restore -- backups/<file>.json.gz --yes   # replace all data (saves the current data first)
+   npm run db:export-sql                               # backups/neonage_crm-<time>.sql for phpPgAdmin / psql import
+   ```
+   Schedule `db:backup` daily (cPanel Cron Jobs or cron). Host-level PostgreSQL backups or `pg_dump` are a good second layer.
+2. **In-App Tenant Backup**: Client Administrators can download **Settings → Data Privacy, Retention & Backup → Download Tenant Backup (JSON)**, an integrity-checked (`SHA-256` checksum, schema v1.0) snapshot of their company profile, members, invites, leads, follow-ups, interactions, and audit logs (`validateTenantBackupPayload()` in `src/lib/backupRestore.ts`).
+3. **Moving data from the old MongoDB build**: `npm run db:migrate-from-mongo` reads MongoDB without changing it and writes a backup file for `db:restore`.
 
 ---
 
 ## 8. Maintenance Instructions
 
 - **Weekly**:
-  - Review Cloud Logging for HTTP `5xx` errors or abnormal `429` rate-limit spikes.
+  - Review the server logs for HTTP `5xx` errors or abnormal `429` rate-limit spikes.
   - Check Super Admin Console subscription expiry alerts (`Expiring Soon` / `Expired`) and update manual payment/renewal records.
-  - If on Starter Tier, perform a weekly Client Admin JSON backup export for active pilot tenants.
+  - Check that the daily `npm run db:backup` files are being created and copied off the server.
 - **Monthly**:
   - Run `npm audit` and review dependency security advisories.
-  - Review Firestore daily read/write/storage metrics and Google Cloud billing reports against pilot budget thresholds.
+  - Check PostgreSQL database size and hosting resource usage against your plan limits.
   - Review tenant `auditLogs` and `platformAuditLogs` for unusual export or role-change activity.
 - **Quarterly (Every 90 Days)**:
   - Rotate `META_WEBHOOK_VERIFY_TOKEN`, `META_TOKEN_ENCRYPTION_KEY`, Google Ads per-tenant `google_key`s, and Website Capture form tokens.
-  - Run a backup restoration drill in a non-production project.
+  - Run a backup restoration drill against a test database.
   - Audit active user lists against each client's current staff roster and deactivate departed employees.
 
 ---
 
 ## 9. Known Limitations
 
-1. **Webhook Persistence on Starter Tier**: Meta Ads OAuth tokens, Google Ads per-tenant webhook keys, Website Capture tokens, and pending webhook ingestion queues currently reside in Node.js server memory (`server/metaLeadAds.ts`, `server/googleAdsLeads.ts`, `server/websiteLeadCapture.ts`). A Cloud Run cold restart or multi-instance scale-out resets in-memory integration state until Firebase Admin Firestore persistence + Secret Manager are provisioned on Blaze.
+1. **Webhook Persistence**: Meta Ads OAuth tokens, Google Ads per-tenant webhook keys, Website Capture tokens, and pending webhook ingestion queues currently reside in Node.js server memory (`server/metaLeadAds.ts`, `server/googleAdsLeads.ts`, `server/websiteLeadCapture.ts`). A server restart, or running more than one server process, resets or splits that integration state until it is moved into PostgreSQL.
 2. **Client-Side Analytics & Report Cap**: Dashboard and report queries enforce a cost-safety cap of **2,000 leads per query window** (with explicit truncation indicators in the UI). High-volume enterprise tenants exceeding 2,000 leads within a single date range will require server-side pre-aggregated rollup counters in a future phase.
 3. **Google Ads Webhook Scope**: Google Ads Lead Form webhooks deliver **only** submissions from Google Ads Lead Form Assets; they do not automatically pull all Google Ads website conversions (use the built-in Website Lead Capture endpoint with GCLID/UTM tracking for website enquiries).
 4. **Manual Commercial Billing**: Subscription amounts, payment statuses, and renewal dates in Super Admin Console are tracked manually by Neonage operations; no automated payment gateway (Razorpay/Stripe) is attached by design.
-5. **Transitive Client SDK Dependency Note**: `@firebase/firestore` v13 transitively pulls `@grpc/grpc-js` (moderate advisory noted in `npm audit`); browser bundles do not invoke Node gRPC transport, and updating `firebase` as upstream releases patch versions is recommended during monthly maintenance.
-6. **Firebase Storage on Starter Tier**: Direct Firebase Storage logo uploads require the Blaze plan; on Starter Tier, brand logos automatically fall back to resized inline storage inside `companies/{companyId}/brandingAssets/{assetId}`.
+5. **No Google sign-in or password-reset emails**: accounts use email + password only; admins set or reset passwords in the app or with `npm run user:password`.

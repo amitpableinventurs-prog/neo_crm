@@ -1,5 +1,5 @@
 /**
- * Server-side payload validation for the MongoDB document API.
+ * Server-side payload validation for the document API (/api/db).
  *
  * The entity validators (isValidLead, isValidCompany, ...) are read straight from
  * firestore.rules and evaluated here, so the field rules the app was designed against stay the
@@ -8,8 +8,8 @@
  * keys/hasAll/hasOnly/hasAny/size/matches/lower/upper, `is <type>`, `in`, comparisons,
  * `!`, `&&`, `||` and `?:`.
  *
- * On top of the rule validators every write also gets structural checks that protect MongoDB
- * itself: no `$`-prefixed or dotted keys, no reserved `_id/_parent/_v` fields, bounded nesting
+ * On top of the rule validators every write also gets structural checks that protect the
+ * storage encoding: no `$`-prefixed or dotted keys, no reserved `_id/_parent/_v` fields, bounded nesting
  * and document size.
  */
 import fs from 'node:fs';
@@ -89,7 +89,10 @@ export type Expr =
 
 class Parser {
   private p = 0;
-  constructor(private readonly toks: Token[]) {}
+  private readonly toks: Token[];
+  constructor(toks: Token[]) {
+    this.toks = toks;
+  }
 
   private peek(): Token { return this.toks[this.p]; }
   private isOp(v: string): boolean { const t = this.peek(); return t.t === 'op' && t.v === v; }
@@ -372,7 +375,10 @@ function asList(v: unknown): unknown[] {
 
 class Evaluator {
   private depth = 0;
-  constructor(private readonly fns: Map<string, RuleFunction>) {}
+  private readonly fns: Map<string, RuleFunction>;
+  constructor(fns: Map<string, RuleFunction>) {
+    this.fns = fns;
+  }
 
   call(name: string, args: unknown[]): unknown {
     const fn = this.fns.get(name) || fail(`unknown rule function ${name}`);
@@ -622,7 +628,10 @@ function approxSize(value: unknown): number {
 export class DataRules {
   private readonly evaluator: Evaluator;
 
-  constructor(private readonly fns: Map<string, RuleFunction>) {
+  private readonly fns: Map<string, RuleFunction>;
+
+  constructor(fns: Map<string, RuleFunction>) {
+    this.fns = fns;
     this.evaluator = new Evaluator(fns);
     const needed = [...Object.values(TOP_LEVEL_VALIDATORS), ...Object.values(COMPANY_VALIDATORS), 'isValidId', 'isValidCompanyId'];
     // Walk every function the validators can reach; all of them must have parsed.

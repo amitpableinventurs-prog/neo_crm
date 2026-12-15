@@ -1,6 +1,6 @@
 /**
  * Drop-in replacement for the subset of `firebase/auth` used by Neonage CRM, backed by the
- * local email + password accounts stored in MongoDB (/api/auth/*).
+ * local email + password accounts stored in PostgreSQL (/api/auth/*).
  */
 import { apiGet, apiPost, BackendError, getStoredToken, onUnauthorized, setStoredToken } from './api';
 import { resetRealtimeConnection } from './firestore';
@@ -178,7 +178,7 @@ export async function signOut(authInstance: Auth): Promise<void> {
 export async function sendPasswordResetEmail(_authInstance: Auth, _email: string): Promise<void> {
   throw new BackendError(
     'unsupported',
-    'Password reset emails are not available in local MongoDB mode. Ask your administrator, or run "npm run user:password -- <email> <new-password>" on the server.',
+    'Password reset emails are not available in this self-hosted version. Ask your administrator, or run "npm run user:password -- <email> <new-password>" on the server.',
     400
   );
 }
@@ -199,7 +199,7 @@ export class GoogleAuthProvider {
 export async function signInWithPopup(_authInstance: Auth, _provider: GoogleAuthProvider): Promise<UserCredential> {
   throw new BackendError(
     'unsupported',
-    'Google sign-in is not available in local MongoDB mode. Use your email and password instead.',
+    'Google sign-in is not available in this self-hosted version. Use your email and password instead.',
     400
   );
 }

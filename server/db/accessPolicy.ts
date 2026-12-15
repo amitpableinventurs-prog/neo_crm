@@ -1,5 +1,5 @@
 /**
- * Server-side access policy for the MongoDB document API.
+ * Server-side access policy for the document API (/api/db).
  *
  * Re-implements the access model of the original firestore.rules: who may read and write each
  * path. The policy also restricts which company fields each role may change, so no role can
@@ -91,10 +91,13 @@ export class AccessContext {
   private invites = new Map<string, Promise<boolean>>();
   private superAdmin: Promise<boolean> | null = null;
 
-  constructor(
-    public readonly actor: AccessActor,
-    private readonly isBootstrapSuperAdminEmail: (email: string) => boolean
-  ) {}
+  readonly actor: AccessActor;
+  private readonly isBootstrapSuperAdminEmail: (email: string) => boolean;
+
+  constructor(actor: AccessActor, isBootstrapSuperAdminEmail: (email: string) => boolean) {
+    this.actor = actor;
+    this.isBootstrapSuperAdminEmail = isBootstrapSuperAdminEmail;
+  }
 
   private doc(path: string): Promise<Data> {
     if (!this.docs.has(path)) {

@@ -1,21 +1,10 @@
 /**
- * Uploaded file storage in MongoDB (collection `sys_files`, unreachable through /api/db).
+ * Uploaded file storage in PostgreSQL (table `stored_files`, unreachable through /api/db).
  * Only raster images are accepted: logos, favicons and photos. SVG is rejected because it can
  * carry scripts.
  */
 import crypto from 'node:crypto';
-import { Binary } from 'mongodb';
-import { mongoDb } from './store.ts';
-
-interface StoredFileRecord {
-  _id: string;
-  storagePath: string;
-  contentType: string;
-  size: number;
-  data: Binary;
-  uploadedBy: string;
-  createdAt: Date;
-}
+import { db } from './pg.ts';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const PATH_PATTERN = /^companies\/[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_./-]{1,200}$/;
@@ -35,10 +24,6 @@ function sniffImageType(data: Buffer): string | null {
   return null;
 }
 
-function files() {
-  return mongoDb().collection<StoredFileRecord>('sys_files');
-}
-
 export async function saveUploadedFile(params: {
   storagePath: string;
   contentType: string;
@@ -54,21 +39,20 @@ export async function saveUploadedFile(params: {
   if (!detected) throw new Error('Only PNG, JPEG, WebP, GIF or ICO images can be uploaded.');
 
   const id = crypto.randomBytes(18).toString('base64url');
-  await files().insertOne({
-    _id: id,
-    storagePath: params.storagePath,
-    contentType: detected,
-    size: params.data.length,
-    data: new Binary(params.data),
-    uploadedBy: params.uploadedBy,
-    createdAt: new Date(),
-  });
+  await db().query(
+    `INSERT INTO stored_files (id, storage_path, content_type, size, data, uploaded_by, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, now())`,
+    [id, params.storagePath, detected, params.data.length, params.data, params.uploadedBy]
+  );
   return { id, url: `/api/files/${id}`, contentType: detected, size: params.data.length };
 }
 
 export async function getStoredFile(id: string): Promise<{ contentType: string; data: Buffer } | null> {
   if (!/^[A-Za-z0-9_-]{10,64}$/.test(id)) return null;
-  const rec = await files().findOne({ _id: id });
-  if (!rec) return null;
-  return { contentType: rec.contentType, data: Buffer.from(rec.data.buffer) };
+  const { rows } = await db().query<{ content_type: string; data: Uint8Array }>(
+    'SELECT content_type, data FROM stored_files WHERE id = $1',
+    [id]
+  );
+  if (!rows[0]) return null;
+  return { contentType: rows[0].content_type, data: Buffer.from(rows[0].data) };
 }

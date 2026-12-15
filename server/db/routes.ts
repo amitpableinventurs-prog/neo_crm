@@ -1,5 +1,5 @@
 /**
- * HTTP surface for local auth (/api/auth/*), the MongoDB document store (/api/db/*) and
+ * HTTP surface for local auth (/api/auth/*), the PostgreSQL document store (/api/db/*) and
  * uploaded files (/api/files/*). The browser-side Firestore-compatible shim in src/lib/db talks
  * to these routes. Every database read and write is checked against accessPolicy.ts.
  */
@@ -61,7 +61,7 @@ function sendStoreError(res: Response, err: unknown): void {
     res.status(status).json({ code: err.code, error: err.message });
     return;
   }
-  console.error('[mongo-store]', err);
+  console.error('[db-store]', err);
   res.status(500).json({ code: 'internal', error: err instanceof Error ? err.message : 'Database error.' });
 }
 
@@ -188,7 +188,7 @@ export function createLocalBackendRouter(options: {
       const amAdmin = Boolean(access?.memberActive && access.companyActive && access.role === 'client_admin');
       if (amAdmin) {
         if (target) {
-          const theirMembership = await getDocument(`userMemberships/${target._id}`).catch(() => null);
+          const theirMembership = await getDocument(`userMemberships/${target.uid}`).catch(() => null);
           allowed = theirMembership?.data?.companyId === companyId;
         } else {
           const invites = await runQuery({

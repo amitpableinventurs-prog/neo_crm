@@ -1,6 +1,6 @@
 /**
  * Drop-in replacement for the subset of the `firebase/firestore` modular API used by Neonage CRM,
- * backed by the local MongoDB server (/api/db/*). Function names and shapes intentionally match
+ * backed by the PostgreSQL-backed server (/api/db/*). Function names and shapes intentionally match
  * Firestore so the service layer keeps working unchanged.
  */
 import { apiPost, BackendError, getStoredToken } from './api';

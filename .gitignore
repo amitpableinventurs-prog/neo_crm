@@ -9,3 +9,5 @@ coverage/
 !.env.example
 config.local.php
 backups/
+# Embedded PGlite development database (DATABASE_URL unset)
+data/

@@ -1,134 +1,153 @@
-# Neonage CRM — Google Cloud Run Deployment, Cost Control & Backup Runbook
+# Neonage CRM — Deployment & Backup Guide (PostgreSQL)
 
-## 1. Google Cloud Run Production Deployment
-
-### Prerequisites
-1. A Google Cloud project on the **Blaze (pay-as-you-go)** billing plan (required for Cloud Run, Secret Manager, Firebase Storage, and Managed Firestore Backups).
-2. Firebase Authentication enabled with **Google Sign-In** and **Email/Password** providers enabled, plus your Cloud Run domain added to **Authorized Domains**.
-3. Deployed Firestore security rules (`firestore.rules`), composite indexes (`firestore.indexes.json`), and (if Firebase Storage is enabled) Storage security rules (`storage.rules`).
-4. Server secrets stored in **Google Cloud Secret Manager** (never baked into container images or frontend bundles):
-   - `META_APP_ID`, `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `META_TOKEN_ENCRYPTION_KEY` (if Meta Lead Ads is enabled)
-   - `BOOTSTRAP_SUPER_ADMIN_EMAIL`
-
-### Recommended Low Initial Resource Limits (Cost-Controlled)
-Start with conservative limits suitable for SMB multi-tenant workloads and scale up only with observed metrics:
-
-| Parameter | Recommended Initial Value | Rationale |
-|---|---|---|
-| `--cpu` | `1` | Sufficient for Express API, Firebase token verification, and webhook routing |
-| `--memory` | `512Mi` | Adequate for Node 22 + Express + static SPA serving + bounded rate-limiter |
-| `--min-instances` | `0` | Scales to zero when idle (zero idle instance billing); set `1` only if strict sub-second webhook cold-start SLO is required |
-| `--max-instances` | `3` | Hard ceiling preventing runaway autoscaling bills under traffic spikes or abuse |
-| `--concurrency` | `80` | Handles up to 80 concurrent HTTP requests per container before scaling out |
-| `--timeout` | `60` | Fails stuck upstream calls cleanly (Meta Graph API timeout is 12s) |
-| `--cpu-throttling` | enabled (default) | Charges CPU only while handling requests (lowest cost tier) |
-
-### Deployment Command
-```bash
-# 1. Build and push container image via Cloud Build
-gcloud builds submit --tag asia-south1-docker.pkg.dev/YOUR_PROJECT_ID/neonage-crm/web:v1 .
-
-# 2. Deploy to Cloud Run with conservative scaling and resource limits
-gcloud run deploy neonage-crm \
-  --image asia-south1-docker.pkg.dev/YOUR_PROJECT_ID/neonage-crm/web:v1 \
-  --region asia-south1 \
-  --platform managed \
-  --allow-unauthenticated \
-  --port 8080 \
-  --cpu 1 \
-  --memory 512Mi \
-  --min-instances 0 \
-  --max-instances 3 \
-  --concurrency 80 \
-  --timeout 60 \
-  --cpu-throttling \
-  --set-env-vars "NODE_ENV=production,APP_URL=https://YOUR_CLOUD_RUN_URL,BOOTSTRAP_SUPER_ADMIN_EMAIL=amit.port@gmail.com" \
-  --set-secrets "META_APP_ID=META_APP_ID:latest,META_APP_SECRET=META_APP_SECRET:latest,META_WEBHOOK_VERIFY_TOKEN=META_WEBHOOK_VERIFY_TOKEN:latest,META_TOKEN_ENCRYPTION_KEY=META_TOKEN_ENCRYPTION_KEY:latest"
-```
-
-### Important Scaling & Webhook State Architecture Note
-- **Scale-to-zero (`--min-instances=0`)** keeps Cloud Run costs near ₹0 / $0 during quiet periods, with a typical ~1–2 second cold start on the first request.
-- **Important Launch Caveat**: In the current Starter-Tier-compatible backend, Meta OAuth tokens, Google Ads webhook keys, and pending webhook queues are held in server process memory (because AI Studio Starter projects do not grant Firebase Admin SDK Firestore write IAM). On Cloud Run with `--min-instances=0` or `--max-instances > 1`, an instance recycle or horizontal scale-out will reset in-memory webhook credentials/queues. **Before enabling live Meta Ads / Google Ads / Website inbound webhooks in production**, migrate integration credential/queue persistence to Firestore (via Firebase Admin SDK on your Blaze project) or Cloud Secret Manager + Firestore.
+Neonage CRM is one Node.js app (Express API + the built React frontend) backed by **PostgreSQL**.
+Logins, CRM data and uploaded logos all live in that one database; tables are created
+automatically the first time the server starts.
 
 ---
 
-## 2. Billing Budget Alerts (Critical Warning)
+## 1. Requirements
 
-1. Open **Google Cloud Console → Billing → Budgets & alerts → Create Budget**.
-2. Scope the budget to your Neonage CRM project (e.g., ₹2,000 / $25 monthly target).
-3. Configure threshold email/Pub/Sub alerts at **50%**, **80%**, **100%**, and **120% (forecasted)**.
-
-> **CRITICAL BILLING WARNING:** **Google Cloud billing budget alerts DO NOT automatically stop charges or disable services.** Budget alerts only send notifications (email or Pub/Sub). To cap runaway usage, combine:
-> - Cloud Run `--max-instances=3`
-> - Express rate limiting (`server/rateLimiter.ts`)
-> - Firestore pagination, composite indexes, and minimal real-time listeners
-> - Optional automated Pub/Sub Cloud Function cap (only if you intentionally want hard service shutdown on budget breach).
+| Item | Requirement |
+|------|-------------|
+| Node.js | **22.18 or newer** (24 LTS recommended). The server runs its TypeScript files directly with `node server.ts`, which older versions cannot do. |
+| PostgreSQL | 13 or newer. One database plus one user that owns it. |
+| Hosting | Any host that can run a long-lived Node.js process: cPanel "Setup Node.js App" (MilesWeb Cloud), a VPS with PM2, etc. |
 
 ---
 
-## 3. Firestore Composite Indexes & Security Rules Deployment
+## 2. Deploying on MilesWeb (cPanel)
 
-```bash
-# Deploy Firestore security rules and composite indexes
-firebase deploy --only firestore:rules,firestore:indexes
+Menu names below are the standard cPanel ones; if your panel differs, ask MilesWeb support for the equivalent.
 
-# Deploy Firebase Storage security rules (when Blaze Storage is enabled)
-firebase deploy --only storage
-```
-
----
-
-## 4. Backup & Restoration Strategy
-
-### Billing Requirements for Managed Firestore Backups
-- Managed Firestore scheduled backups and GCS exports/imports **require the Google Cloud Blaze (pay-as-you-go) billing plan**.
-- Costs incurred:
-  1. Firestore backup storage (per GiB-month) or Cloud Storage bucket storage (`STANDARD` / `NEARLINE` in the same region, e.g., `asia-south1`).
-  2. Firestore read operations during manual `gcloud firestore export` (1 document read per exported document) and write operations during `gcloud firestore import` (1 document write per imported document).
-
-### Layer A — Automated Managed Firestore Daily Backups (Recommended Production Default)
-```bash
-# Enable daily managed Firestore backups retained for 7 days
-gcloud firestore backups schedules create \
-  --database="(default)" \
-  --recurrence=daily \
-  --retention=7d
-
-# Verify active schedules
-gcloud firestore backups schedules list --database="(default)"
-```
-
-### Layer B — Point-in-Time / Pre-Migration GCS Export
-```bash
-# Export entire Firestore database to a private, CMEK/IAM-protected GCS bucket
-gcloud firestore export gs://YOUR_PRIVATE_BACKUP_BUCKET/neonage-crm/$(date +%Y-%m-%d) \
-  --database="(default)"
-```
-
-### Layer C — Authorized Tenant-Level JSON Backup (In-App)
-- Each Client Administrator can download a tenant-scoped, checksum-verified JSON backup (`neonage_crm_backup_v1`) directly from **Settings → Data Privacy, Retention & Backup**.
-- Contains ONLY that company's profile, members, leads, and follow-ups — zero OAuth tokens, webhook secrets, or cross-tenant data.
-
-### Restoration Procedure (Disaster Recovery)
-1. **Managed Firestore Restore (New Database Recommended First)**:
-   ```bash
-   # List available backups
-   gcloud firestore backups list --location=asia-south1
-
-   # Restore into a staging/recovery database first to verify integrity before cutover
-   gcloud firestore databases restore \
-     --source-backup=projects/YOUR_PROJECT_ID/locations/asia-south1/backups/BACKUP_ID \
-     --destination-database=neonage-crm-restore-test
+### 2.1 Create the database
+1. cPanel → **PostgreSQL Databases**.
+2. Create a database (cPanel adds your account prefix, e.g. `cpuser_neonage`).
+3. Create a user with a strong password, then **add the user to the database** with all privileges.
+4. Your connection string is:
    ```
-2. **GCS Import Restore**:
-   ```bash
-   gcloud firestore import gs://YOUR_PRIVATE_BACKUP_BUCKET/neonage-crm/YYYY-MM-DD \
-     --database="neonage-crm-restore-test"
+   postgres://cpuser_neonageuser:PASSWORD@localhost:5432/cpuser_neonage
    ```
-3. **Tenant JSON Backup Verification & Restore**:
-   - Validate the JSON file checksum, schema, and `companyId` match using `validateAndPlanBackupRestore()` (`src/lib/backupRestore.ts`).
-   - Restore missing leads/follow-ups non-destructively (skips existing duplicates automatically and blocks any cross-tenant `companyId` mismatch).
-4. **Verification Checklist After Any Restore**:
-   - Verify record counts (`companies`, `members`, `leads`, `followups`).
-   - Run cross-tenant isolation probe from Settings.
-   - Confirm `firestore.rules` and `firestore.indexes.json` are active on the restored database.
+   URL-encode special characters in the password (`@` → `%40`, `#` → `%23`, `/` → `%2F`).
+
+### 2.2 Upload the code
+Clone the GitHub repository into a folder **outside** `public_html` (e.g. `~/neo_crm`) using cPanel
+**Git Version Control** or Terminal. Never upload `.env`, `node_modules/`, `data/` or `backups/`.
+
+### 2.3 Create the Node.js app
+cPanel → **Setup Node.js App** → Create Application:
+- **Node.js version:** the newest offered (must be ≥ 22.18).
+- **Application mode:** Production.
+- **Application root:** the folder from 2.2.
+- **Application URL:** your domain or subdomain.
+- **Application startup file:** `server.ts`.
+  If the panel refuses a `.ts` file, create `app.js` in the app root containing
+  `import('./server.ts');` and use `app.js` instead.
+- **Environment variables** (add each one):
+
+| Name | Value |
+|------|-------|
+| `NODE_ENV` | `production` |
+| `DATABASE_URL` | the connection string from 2.1 |
+| `APP_URL` | `https://your-domain` (no trailing slash) |
+| `BOOTSTRAP_SUPER_ADMIN_EMAIL` | the Super Admin's email |
+| `SEED_SUPER_ADMIN_PASSWORD` | a strong first password for the Super Admin (change it after first sign-in) |
+| `ALLOW_SYNTHETIC_TESTS` | `false` |
+
+Add the `META_*` variables from `.env.example` only if you use the Meta Lead Ads integration.
+
+### 2.4 Install, build, start
+In the Node.js app page click **Run NPM Install**, then in Terminal (after running the
+"enter virtual environment" command the panel shows):
+```bash
+npm run build      # builds the frontend into dist/
+```
+Click **Restart**. Open your URL and sign in as the Super Admin.
+
+### 2.5 Move your existing data in
+**Easiest — import a .sql file (no commands on the server).** On the development PC (stop `npm run dev` first):
+```bash
+npm run db:export-sql          # backups/neonage_crm-<time>.sql
+```
+In cPanel → **phpPgAdmin**, open your (still empty) database → **SQL** → upload/paste that file → Execute.
+It creates the tables and loads all data in one transaction. Do this **before** the first app start
+or before anyone signs up, because it only inserts rows; if any row already exists, nothing is imported.
+
+**Alternative — restore with Node on the server.** If your data is still only in the old MongoDB, on that PC run:
+```bash
+npm run db:migrate-from-mongo          # reads MongoDB (unchanged), writes backups/from-mongo-<time>.json.gz
+```
+Upload that file to the server (e.g. into `~/neo_crm/backups/`), then in the server Terminal:
+```bash
+npm run db:restore -- backups/from-mongo-<time>.json.gz --yes
+```
+Restart the app. Users keep their passwords and the uploaded logo comes across.
+The restore replaces all data, so do it **before** anyone starts using the live site.
+
+### 2.6 Updating to a new version
+```bash
+git pull
+npm install
+npm run build
+```
+then **Restart** the app. New tables or indexes are created automatically on start.
+
+---
+
+## 3. Other hosts
+
+- **VPS:** install Node.js 24 and PostgreSQL, set the variables above in `.env`, then
+  `npm install && npm run build && npm start` under PM2 or systemd, behind Nginx with HTTPS.
+- Running several server processes (Passenger, PM2 cluster) is supported: live updates are
+  shared between processes through PostgreSQL `LISTEN/NOTIFY`, and writes are serialised with a
+  PostgreSQL advisory lock.
+
+---
+
+## 4. Backups
+
+### Layer A — Full database backup (recommended daily)
+```bash
+npm run db:backup                       # backups/neonage_crm-<time>.json.gz
+npm run db:backup -- /path/to/file.json.gz
+```
+Contains every table: CRM data, logins (password hashes), the session signing secret and
+uploaded files. **Treat backup files as secret**, keep copies off the server, and never commit them
+(`backups/` is git-ignored).
+
+On cPanel, schedule it with **Cron Jobs**, e.g. daily at 02:30:
+```
+30 2 * * * cd ~/neo_crm && npm run db:backup >> ~/neo_crm_backup.log 2>&1
+```
+Delete old files now and then. If your host offers PostgreSQL backups or `pg_dump`, those work as
+well and are a good second layer.
+
+### Layer B — Per-company export (in the app)
+Client Administrators can download their own company's data from
+**Settings → Data Privacy, Retention & Backup → Download Tenant Backup (JSON)**. It contains only
+that company's records and no secrets.
+
+### Restoring
+```bash
+npm run db:restore -- backups/neonage_crm-<time>.json.gz          # preview only, changes nothing
+npm run db:restore -- backups/neonage_crm-<time>.json.gz --yes    # replace the data
+```
+The restore runs in a single transaction and first saves the current data to
+`backups/before-restore-<time>.json.gz`. Stop the app (or restart it afterwards) so open browser
+sessions reload. Practise a restore on a test database before you need it.
+
+---
+
+## 5. Local development
+
+No PostgreSQL install is needed on a development PC: with `DATABASE_URL` empty (and
+`NODE_ENV` not `production`) the server uses an embedded PostgreSQL (PGlite) stored in `./data/pglite`.
+To use a real local PostgreSQL instead, set `DATABASE_URL` in `.env`.
+
+Only one process can open `./data/pglite` at a time, so stop `npm run dev` before running
+`npm run db:backup`, `db:restore` or `user:password` against it.
+
+Reset a password or create a login from the command line:
+```bash
+npm run user:password -- someone@example.com 'New-Password-123' "Display Name"
+```

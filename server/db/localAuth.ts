@@ -1,16 +1,16 @@
 /**
- * Local email + password authentication stored in MongoDB (replaces Firebase Auth).
+ * Local email + password authentication stored in PostgreSQL (replaces Firebase Auth).
  *
- * - Users live in the `auth_users` collection (never reachable through the generic /api/db API).
+ * - Users live in the `auth_users` table (never reachable through the generic /api/db API).
  * - Passwords are hashed with scrypt (random per-user salt).
  * - Sessions are HMAC-SHA256 signed JWTs. The signing secret comes from LOCAL_AUTH_SECRET or is
  *   generated once and kept in `auth_meta`.
  */
 import crypto from 'node:crypto';
-import { mongoDb } from './store.ts';
+import { db } from './pg.ts';
 
 export interface AuthUserRecord {
-  _id: string;
+  uid: string;
   email: string;
   displayName: string;
   passwordHash: string;
@@ -32,8 +32,31 @@ export interface VerifiedToken extends PublicAuthUser {
 const TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
 let signingSecret: Buffer | null = null;
 
-function users() {
-  return mongoDb().collection<AuthUserRecord>('auth_users');
+interface AuthUserRow {
+  uid: string;
+  email: string;
+  display_name: string;
+  password_hash: string;
+  salt: string;
+  created_at: Date;
+  updated_at: Date;
+}
+
+function fromRow(r: AuthUserRow): AuthUserRecord {
+  return {
+    uid: r.uid,
+    email: r.email,
+    displayName: r.display_name,
+    passwordHash: r.password_hash,
+    salt: r.salt,
+    createdAt: new Date(r.created_at),
+    updatedAt: new Date(r.updated_at),
+  };
+}
+
+async function findUser(column: 'email' | 'uid', value: string): Promise<AuthUserRecord | null> {
+  const { rows } = await db().query<AuthUserRow>(`SELECT * FROM auth_users WHERE ${column} = $1`, [value]);
+  return rows[0] ? fromRow(rows[0]) : null;
 }
 
 export function normalizeEmail(email: unknown): string {
@@ -64,29 +87,24 @@ function newUid(): string {
 }
 
 export async function initLocalAuth(): Promise<void> {
-  await users().createIndex({ email: 1 }, { unique: true });
   if (process.env.LOCAL_AUTH_SECRET && process.env.LOCAL_AUTH_SECRET.length >= 32) {
     signingSecret = Buffer.from(process.env.LOCAL_AUTH_SECRET, 'utf8');
     return;
   }
-  const meta = mongoDb().collection<{ _id: string; secret: string }>('auth_meta');
-  const existing = await meta.findOne({ _id: 'jwt' });
-  if (existing?.secret) {
-    signingSecret = Buffer.from(existing.secret, 'hex');
-    return;
-  }
-  const secret = crypto.randomBytes(48).toString('hex');
-  await meta.updateOne({ _id: 'jwt' }, { $setOnInsert: { secret } }, { upsert: true });
-  const stored = await meta.findOne({ _id: 'jwt' });
-  signingSecret = Buffer.from(stored!.secret, 'hex');
+  // Concurrent first starts all keep whichever secret was inserted first.
+  await db().query(`INSERT INTO auth_meta (key, value) VALUES ('jwt', $1) ON CONFLICT (key) DO NOTHING`, [
+    crypto.randomBytes(48).toString('hex'),
+  ]);
+  const { rows } = await db().query<{ value: string }>(`SELECT value FROM auth_meta WHERE key = 'jwt'`);
+  signingSecret = Buffer.from(rows[0].value, 'hex');
 }
 
 function toPublic(rec: AuthUserRecord): PublicAuthUser {
-  return { uid: rec._id, email: rec.email, displayName: rec.displayName };
+  return { uid: rec.uid, email: rec.email, displayName: rec.displayName };
 }
 
 export async function findUserByEmail(email: string): Promise<AuthUserRecord | null> {
-  return users().findOne({ email: normalizeEmail(email) });
+  return findUser('email', normalizeEmail(email));
 }
 
 export async function createUser(params: {
@@ -103,7 +121,7 @@ export async function createUser(params: {
   const salt = crypto.randomBytes(16).toString('hex');
   const now = new Date();
   const rec: AuthUserRecord = {
-    _id: newUid(),
+    uid: newUid(),
     email,
     displayName: String(params.displayName || '').trim().slice(0, 120) || email.split('@')[0],
     salt,
@@ -111,7 +129,17 @@ export async function createUser(params: {
     createdAt: now,
     updatedAt: now,
   };
-  await users().insertOne(rec);
+  try {
+    await db().query(
+      `INSERT INTO auth_users (uid, email, display_name, password_hash, salt, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [rec.uid, rec.email, rec.displayName, rec.passwordHash, rec.salt, rec.createdAt, rec.updatedAt]
+    );
+  } catch (err) {
+    // 23505 = unique_violation: the same email was registered concurrently.
+    if ((err as { code?: string }).code === '23505') throw new Error('An account with this email already exists.');
+    throw err;
+  }
   return toPublic(rec);
 }
 
@@ -119,11 +147,11 @@ export async function setUserPassword(email: string, password: string): Promise<
   const pwError = validatePassword(password);
   if (pwError) throw new Error(pwError);
   const salt = crypto.randomBytes(16).toString('hex');
-  const res = await users().updateOne(
-    { email: normalizeEmail(email) },
-    { $set: { salt, passwordHash: hashPassword(password, salt), updatedAt: new Date() } }
+  const res = await db().query(
+    'UPDATE auth_users SET salt = $1, password_hash = $2, updated_at = now() WHERE email = $3',
+    [salt, hashPassword(password, salt), normalizeEmail(email)]
   );
-  if (res.matchedCount === 0) throw new Error('No account exists for that email.');
+  if (res.rowCount === 0) throw new Error('No account exists for that email.');
 }
 
 export async function verifyCredentials(email: string, password: string): Promise<PublicAuthUser | null> {
@@ -140,7 +168,7 @@ export async function verifyCredentials(email: string, password: string): Promis
 }
 
 export async function getUserById(uid: string): Promise<PublicAuthUser | null> {
-  const rec = await users().findOne({ _id: uid });
+  const rec = await findUser('uid', String(uid));
   return rec ? toPublic(rec) : null;
 }
 

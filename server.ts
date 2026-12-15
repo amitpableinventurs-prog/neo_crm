@@ -30,22 +30,16 @@ import {
   websiteLeadCaptureEngine,
 } from './server/leadIngestion.ts';
 import { createRateLimitMiddleware } from './server/rateLimiter.ts';
-import {
-  connectMongo,
-  getDocument,
-  MONGODB_DB,
-  MONGODB_URI,
-  runQuery,
-  storeToPlain,
-} from './server/mongo/store.ts';
+import { getDocument, runQuery, startChangeFeed, storeToPlain } from './server/db/store.ts';
+import { connectDatabase, describeDatabase } from './server/db/pg.ts';
 import {
   bearerToken,
   createUser,
   findUserByEmail,
   initLocalAuth,
   verifyToken,
-} from './server/mongo/localAuth.ts';
-import { createLocalBackendRouter } from './server/mongo/routes.ts';
+} from './server/db/localAuth.ts';
+import { createLocalBackendRouter } from './server/db/routes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -69,7 +63,7 @@ function isSyntheticTestsAllowed(): boolean {
   );
 }
 
-/** Reads one document from the MongoDB store (timestamps rendered as ISO strings). */
+/** Reads one document from the PostgreSQL document store (timestamps rendered as ISO strings). */
 async function fetchFirestoreDocAsUser(
   relativePath: string,
   _idToken?: string
@@ -84,7 +78,7 @@ async function fetchFirestoreDocAsUser(
 }
 
 /**
- * Tenant-scoped lead query against MongoDB. Mirrors the Firestore rule: only Super Admins or
+ * Tenant-scoped lead query against the document store. Mirrors the Firestore rule: only Super Admins or
  * active members of the same company may read that company's leads.
  */
 async function queryCompanyLeadsAsUser(
@@ -239,17 +233,18 @@ async function seedSuperAdminAccount(): Promise<void> {
 }
 
 async function startServer(): Promise<void> {
-  await connectMongo();
+  await connectDatabase();
+  await startChangeFeed();
   await initLocalAuth();
   await seedSuperAdminAccount();
-  console.log(`[mongo] Connected to ${MONGODB_URI}/${MONGODB_DB}`);
+  console.log(`[db] Connected to ${describeDatabase()}`);
 
   const app = express();
   app.disable('x-powered-by');
   // Trust the immediate reverse proxy (Cloud Run / load balancer) for accurate req.ip rate limiting
   app.set('trust proxy', 1);
 
-  // Local MongoDB backend: email/password auth (/api/auth/*) and document store (/api/db/*).
+  // PostgreSQL backend: email/password auth (/api/auth/*) and document store (/api/db/*).
   // Mounted before the global 128kb JSON parser so it can accept larger branding/import payloads.
   app.use(
     '/api',
