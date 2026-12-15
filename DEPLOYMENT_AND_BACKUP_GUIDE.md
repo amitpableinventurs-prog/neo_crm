@@ -40,9 +40,8 @@ cPanel → **Setup Node.js App** → Create Application:
 - **Application mode:** Production.
 - **Application root:** the folder from 2.2.
 - **Application URL:** your domain or subdomain.
-- **Application startup file:** `server.ts`.
-  If the panel refuses a `.ts` file, create `app.js` in the app root containing
-  `import('./server.ts');` and use `app.js` instead.
+- **Application startup file:** `app.cjs` (a small wrapper in the repository that loads `server.ts`;
+  Passenger cannot load the `.ts` file itself).
 - **Environment variables** (add each one):
 
 | Name | Value |
@@ -50,8 +49,9 @@ cPanel → **Setup Node.js App** → Create Application:
 | `NODE_ENV` | `production` |
 | `DATABASE_URL` | the connection string from 2.1 |
 | `APP_URL` | `https://your-domain` (no trailing slash) |
-| `BOOTSTRAP_SUPER_ADMIN_EMAIL` | the Super Admin's email |
-| `SEED_SUPER_ADMIN_PASSWORD` | a strong first password for the Super Admin (change it after first sign-in) |
+| `SEED_SUPER_ADMIN_EMAIL` | the Super Admin's email: this login is created on first start |
+| `SEED_SUPER_ADMIN_PASSWORD` | a strong first password for that login (change it after first sign-in). In production no login is created without it |
+| `BOOTSTRAP_SUPER_ADMIN_EMAIL` | the same email (comma-separate to allow more Super Admins) |
 | `ALLOW_SYNTHETIC_TESTS` | `false` |
 
 Add the `META_*` variables from `.env.example` only if you use the Meta Lead Ads integration.
@@ -63,6 +63,24 @@ In the Node.js app page click **Run NPM Install**, then in Terminal (after runni
 npm run build      # builds the frontend into dist/
 ```
 Click **Restart**. Open your URL and sign in as the Super Admin.
+
+### 2.4b MilesWeb "Apps → Deploy from GitHub" panel (instead of 2.2–2.4)
+Some MilesWeb plans have an Apps page instead of cPanel's Setup Node.js App. It clones one commit
+into a fresh `deploys/<commit>` folder on every deploy and has no environment-variable settings, so the
+**Build script** writes `.env` (keep it there: never commit `.env`, the repository may be public):
+```
+echo 'NODE_ENV=production' > .env
+echo 'DATABASE_URL=postgres://USER:PASSWORD@localhost:5432/DATABASE' >> .env
+echo 'APP_URL=https://your-domain' >> .env
+echo 'SEED_SUPER_ADMIN_EMAIL=you@example.com' >> .env
+echo 'SEED_SUPER_ADMIN_PASSWORD=a-strong-password' >> .env
+echo 'BOOTSTRAP_SUPER_ADMIN_EMAIL=you@example.com' >> .env
+echo 'ALLOW_SYNTHETIC_TESTS=false' >> .env
+npm install && npm run build
+```
+Worker process **Node.js**, mode **Automatic (Production)**, Node 22.18 or newer, startup command
+`npm start`, working directory `deploys/current`, Proxy on with a blank path and port `3000`.
+Do not use `'` inside the values.
 
 ### 2.5 Move your existing data in
 **Easiest — import a .sql file (no commands on the server).** On the development PC (stop `npm run dev` first):

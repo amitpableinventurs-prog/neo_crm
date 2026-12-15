@@ -222,14 +222,29 @@ async function requireVerifiedSession(
 /**
  * Creates the initial Super Admin login on first start so the platform console is reachable.
  * Override with SEED_SUPER_ADMIN_EMAIL / SEED_SUPER_ADMIN_PASSWORD in .env.
+ * In production the default password is never used (it is public in the source code):
+ * without SEED_SUPER_ADMIN_PASSWORD no login is created.
  */
 async function seedSuperAdminAccount(): Promise<void> {
+  const isProduction = process.env.NODE_ENV === 'production';
   const email = (process.env.SEED_SUPER_ADMIN_EMAIL || 'pable.amit74@gmail.com').trim().toLowerCase();
-  const password = process.env.SEED_SUPER_ADMIN_PASSWORD || 'Admin@12345';
+  const configuredPassword = process.env.SEED_SUPER_ADMIN_PASSWORD || '';
   BOOTSTRAP_SUPER_ADMIN_EMAILS.add(email);
   if (await findUserByEmail(email)) return;
+  if (isProduction && !configuredPassword) {
+    console.warn(
+      `[local-auth] No Super Admin login created for ${email}: set SEED_SUPER_ADMIN_PASSWORD and restart, ` +
+        'or run "npm run user:password -- <email> <password>".'
+    );
+    return;
+  }
+  const password = configuredPassword || 'Admin@12345';
   await createUser({ email, password, displayName: 'Super Admin' });
-  console.log(`[local-auth] Created Super Admin login: ${email} / ${password} (change it after first sign-in)`);
+  console.log(
+    isProduction
+      ? `[local-auth] Created Super Admin login: ${email} (password from SEED_SUPER_ADMIN_PASSWORD; change it after first sign-in)`
+      : `[local-auth] Created Super Admin login: ${email} / ${password} (change it after first sign-in)`
+  );
 }
 
 async function startServer(): Promise<void> {
