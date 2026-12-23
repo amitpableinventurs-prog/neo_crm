@@ -18,6 +18,7 @@ import {
   normalizeEmailKey,
   normalizePhoneKey,
 } from './metaLeadAds.ts';
+import type { LeadSink, SavedLead } from './leadCapture.ts';
 
 // ============================================================================
 // Constants & Default Mappings
@@ -180,6 +181,15 @@ export class RoundRobinCoordinator {
     });
   }
 
+  getSharedCursor(companyId: string): number {
+    return this.cursors.get(`${companyId}:shared`) ?? 0;
+  }
+
+  /** Never moves back: Google Ads and website forms share one cursor but are stored separately. */
+  advanceSharedCursor(companyId: string, value: number): void {
+    this.cursors.set(`${companyId}:shared`, Math.max(this.getSharedCursor(companyId), value));
+  }
+
   resetCursor(companyId: string, channel?: IntegrationProvider | 'shared'): void {
     if (channel) {
       this.cursors.delete(`${companyId}:${channel}`);
@@ -258,6 +268,8 @@ export interface ServerTenantGoogleAdsConfig {
   roundRobinMembers: RoundRobinMember[];
   lastSubmissionAt: string;
   lastLeadId: string;
+  /** CRM id of the lead saved from the last submission. */
+  lastCrmLeadId: string;
   totalLeadsCaptured: number;
   lastTestAt: string;
   lastTestStatus: string;
@@ -413,11 +425,41 @@ export class GoogleAdsLeadEngine {
   private pendingCapturedLeadsByCompany = new Map<string, CapturedExternalLeadPayload[]>();
   private coordinator: RoundRobinCoordinator;
 
+  /** Saves each lead to the database as it arrives. Without it, leads wait in memory for a browser. */
+  leadSink: LeadSink | null = null;
+  private touched = new Set<string>();
+
+  exportState(companyId: string): Record<string, unknown> {
+    return {
+      ...(this.configsByCompany.get(companyId) ?? this.getOrCreateConfig(companyId)),
+      _events: this.eventLogsByCompany.get(companyId) || [],
+      _cursor: this.coordinator.getSharedCursor(companyId),
+    };
+  }
+
+  importState(companyId: string, state: Record<string, unknown>): void {
+    const { _events, _cursor, ...config } = state;
+    const cfg = this.getOrCreateConfig(companyId);
+    if (this.endpointToCompany.get(cfg.endpointId) === companyId) this.endpointToCompany.delete(cfg.endpointId);
+    // Updated in place: a request in progress may hold this object.
+    Object.assign(cfg, config, { companyId });
+    if (cfg.endpointId) this.endpointToCompany.set(cfg.endpointId, companyId);
+    this.eventLogsByCompany.set(companyId, (_events as ServerIntegrationEventRecord[]) || []);
+    this.coordinator.advanceSharedCursor(companyId, Number(_cursor) || 0);
+  }
+
+  takeTouched(): string[] {
+    const ids = [...this.touched];
+    this.touched.clear();
+    return ids;
+  }
+
   constructor(coordinator: RoundRobinCoordinator = sharedRoundRobinCoordinator) {
     this.coordinator = coordinator;
   }
 
   getOrCreateConfig(companyId: string): ServerTenantGoogleAdsConfig {
+    this.touched.add(companyId);
     const existing = this.configsByCompany.get(companyId);
     if (existing) return existing;
 
@@ -437,6 +479,7 @@ export class GoogleAdsLeadEngine {
       roundRobinMembers: [],
       lastSubmissionAt: '',
       lastLeadId: '',
+      lastCrmLeadId: '',
       totalLeadsCaptured: 0,
       lastTestAt: '',
       lastTestStatus: '',
@@ -607,6 +650,7 @@ export class GoogleAdsLeadEngine {
         defaultAssigneeName: cfg.defaultAssigneeName,
         lastSubmissionAt: cfg.lastSubmissionAt,
         lastLeadId: cfg.lastLeadId,
+        lastCrmLeadId: cfg.lastCrmLeadId,
         totalLeadsCaptured: cfg.totalLeadsCaptured,
         lastTestAt: cfg.lastTestAt,
         lastTestStatus: cfg.lastTestStatus,
@@ -632,6 +676,7 @@ export class GoogleAdsLeadEngine {
       ...log,
       errorMessage: sanitizeServerLogMessage(log.errorMessage),
     };
+    this.touched.add(sanitized.companyId);
     const list = this.eventLogsByCompany.get(sanitized.companyId) || [];
     list.unshift(sanitized);
     this.eventLogsByCompany.set(sanitized.companyId, list.slice(0, 100));
@@ -899,7 +944,7 @@ export class GoogleAdsLeadEngine {
       this.processedLeadIdsByCompany.set(companyId, seenSet);
     });
 
-    if (duplicateSkipped) {
+    const skipDuplicate = (): GoogleAdsIngestionOutcome => {
       const dupEvt: ServerIntegrationEventRecord = {
         id: `gads_evt_${crypto.randomBytes(8).toString('hex')}`,
         companyId,
@@ -928,8 +973,12 @@ export class GoogleAdsLeadEngine {
         detail: dupEvt.errorMessage,
         event: dupEvt,
       };
-    }
+    };
+    if (duplicateSkipped) return skipDuplicate();
 
+    if (this.leadSink) {
+      cfg.roundRobinMembers = await this.leadSink.activeMembers(companyId, true).catch(() => cfg.roundRobinMembers);
+    }
     assignee = await this.coordinator.allocateAssignee(companyId, 'shared', {
       assignmentMode: cfg.assignmentMode,
       automaticStrategy: cfg.automaticStrategy,
@@ -970,9 +1019,51 @@ export class GoogleAdsLeadEngine {
       capturedAt: nowIso,
     };
 
-    const queue = this.pendingCapturedLeadsByCompany.get(companyId) || [];
-    queue.push(captured);
-    this.pendingCapturedLeadsByCompany.set(companyId, queue.slice(-200));
+    let saved: SavedLead | null = null;
+    if (this.leadSink) {
+      try {
+        saved = await this.leadSink.save(captured);
+      } catch (err) {
+        console.error('[google-ads] lead could not be saved:', err instanceof Error ? err.message : err);
+        // Forget the delivery and answer with an error, so that Google Ads sends it again.
+        this.processedLeadIdsByCompany.get(companyId)?.delete(leadId);
+        const failEvt: ServerIntegrationEventRecord = {
+          id: `gads_evt_${crypto.randomBytes(8).toString('hex')}`,
+          companyId,
+          provider: 'google_ads',
+          eventType: isSynthetic ? 'synthetic_test' : 'api_error',
+          status: 'failed',
+          providerLeadId: leadId,
+          pageId: endpointId.slice(0, 64),
+          formId,
+          errorCode: 'LEAD_SAVE_FAILED',
+          errorMessage: 'The lead could not be saved. Google Ads was asked to send it again.',
+          retryCount: 0,
+          isSynthetic,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        this.recordEventLog(failEvt);
+        return {
+          httpStatus: 500,
+          accepted: false,
+          isSynthetic,
+          isGoogleOfficialTest,
+          processed: false,
+          duplicateSkipped: false,
+          errorCode: failEvt.errorCode,
+          detail: failEvt.errorMessage,
+          event: failEvt,
+        };
+      }
+      // Already in the database, e.g. received before a restart or by another server process.
+      if (saved.outcome === 'duplicate') return skipDuplicate();
+      cfg.lastCrmLeadId = saved.leadId;
+    } else {
+      const queue = this.pendingCapturedLeadsByCompany.get(companyId) || [];
+      queue.push(captured);
+      this.pendingCapturedLeadsByCompany.set(companyId, queue.slice(-200));
+    }
 
     // Only transition to 'connected' on genuine external webhook delivery (NOT CRM synthetic simulator!)
     if (!isSynthetic) {
@@ -1074,6 +1165,8 @@ export interface ServerTenantWebsiteCaptureConfig {
   roundRobinMembers: RoundRobinMember[];
   lastSubmissionAt: string;
   lastLeadId: string;
+  /** CRM id of the lead saved from the last submission. */
+  lastCrmLeadId: string;
   totalLeadsCaptured: number;
   spamBlockedCount: number;
   rateLimitedCount: number;
@@ -1110,6 +1203,35 @@ export class WebsiteLeadCaptureEngine {
   private maxPerIpPerMinute: number;
   private maxPerTokenPerMinute: number;
 
+  /** Saves each lead to the database as it arrives. Without it, leads wait in memory for a browser. */
+  leadSink: LeadSink | null = null;
+  private touched = new Set<string>();
+
+  exportState(companyId: string): Record<string, unknown> {
+    return {
+      ...(this.configsByCompany.get(companyId) ?? this.getOrCreateConfig(companyId)),
+      _events: this.eventLogsByCompany.get(companyId) || [],
+      _cursor: this.coordinator.getSharedCursor(companyId),
+    };
+  }
+
+  importState(companyId: string, state: Record<string, unknown>): void {
+    const { _events, _cursor, ...config } = state;
+    const cfg = this.getOrCreateConfig(companyId);
+    if (this.tokenToCompany.get(cfg.formToken) === companyId) this.tokenToCompany.delete(cfg.formToken);
+    // Updated in place: a request in progress may hold this object.
+    Object.assign(cfg, config, { companyId });
+    if (cfg.formToken) this.tokenToCompany.set(cfg.formToken, companyId);
+    this.eventLogsByCompany.set(companyId, (_events as ServerIntegrationEventRecord[]) || []);
+    this.coordinator.advanceSharedCursor(companyId, Number(_cursor) || 0);
+  }
+
+  takeTouched(): string[] {
+    const ids = [...this.touched];
+    this.touched.clear();
+    return ids;
+  }
+
   constructor(options?: {
     coordinator?: RoundRobinCoordinator;
     maxPerIpPerMinute?: number;
@@ -1121,6 +1243,7 @@ export class WebsiteLeadCaptureEngine {
   }
 
   getOrCreateConfig(companyId: string): ServerTenantWebsiteCaptureConfig {
+    this.touched.add(companyId);
     const existing = this.configsByCompany.get(companyId);
     if (existing) return existing;
 
@@ -1141,6 +1264,7 @@ export class WebsiteLeadCaptureEngine {
       roundRobinMembers: [],
       lastSubmissionAt: '',
       lastLeadId: '',
+      lastCrmLeadId: '',
       totalLeadsCaptured: 0,
       spamBlockedCount: 0,
       rateLimitedCount: 0,
@@ -1327,6 +1451,7 @@ export class WebsiteLeadCaptureEngine {
         defaultAssigneeName: cfg.defaultAssigneeName,
         lastSubmissionAt: cfg.lastSubmissionAt,
         lastLeadId: cfg.lastLeadId,
+        lastCrmLeadId: cfg.lastCrmLeadId,
         totalLeadsCaptured: cfg.totalLeadsCaptured,
         spamBlockedCount: cfg.spamBlockedCount,
         rateLimitedCount: cfg.rateLimitedCount,
@@ -1342,6 +1467,7 @@ export class WebsiteLeadCaptureEngine {
       ...log,
       errorMessage: sanitizeServerLogMessage(log.errorMessage),
     };
+    this.touched.add(sanitized.companyId);
     const list = this.eventLogsByCompany.get(sanitized.companyId) || [];
     list.unshift(sanitized);
     this.eventLogsByCompany.set(sanitized.companyId, list.slice(0, 100));
@@ -1785,6 +1911,10 @@ export class WebsiteLeadCaptureEngine {
       };
     }
 
+    if (this.leadSink) {
+      cfg.roundRobinMembers = await this.leadSink.activeMembers(companyId, true).catch(() => cfg.roundRobinMembers);
+    }
+
     // 8. Concurrency-safe assignment allocation (shared company-wide round-robin cursor)
     const assignee = await this.coordinator.allocateAssignee(companyId, 'shared', {
       assignmentMode: cfg.assignmentMode,
@@ -1830,9 +1960,50 @@ export class WebsiteLeadCaptureEngine {
       capturedAt: nowIso,
     };
 
-    const queue = this.pendingCapturedLeadsByCompany.get(companyId) || [];
-    queue.push(captured);
-    this.pendingCapturedLeadsByCompany.set(companyId, queue.slice(-200));
+    let saved: SavedLead | null = null;
+    if (this.leadSink) {
+      try {
+        saved = await this.leadSink.save(captured);
+      } catch (err) {
+        console.error('[website-capture] lead could not be saved:', err instanceof Error ? err.message : err);
+        // Let the visitor submit the same details again straight away.
+        this.recentSubmissions.delete(dedupeFingerprint);
+        const failEvt: ServerIntegrationEventRecord = {
+          id: `web_evt_${crypto.randomBytes(8).toString('hex')}`,
+          companyId,
+          provider: 'website_capture',
+          eventType: isSynthetic ? 'synthetic_test' : 'api_error',
+          status: 'failed',
+          providerLeadId: submissionId,
+          pageId: formToken.slice(0, 64),
+          formId: cfg.formLabel.slice(0, 64),
+          errorCode: 'LEAD_SAVE_FAILED',
+          errorMessage: 'The website enquiry could not be saved. The visitor was asked to try again.',
+          retryCount: 0,
+          isSynthetic,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        this.recordEventLog(failEvt);
+        return {
+          httpStatus: 500,
+          accepted: false,
+          isSynthetic,
+          processed: false,
+          duplicateSkipped: false,
+          spamBlocked: false,
+          rateLimited: false,
+          errorCode: failEvt.errorCode,
+          detail: 'We could not save your enquiry. Please try again.',
+          event: failEvt,
+        };
+      }
+      cfg.lastCrmLeadId = saved.leadId;
+    } else {
+      const queue = this.pendingCapturedLeadsByCompany.get(companyId) || [];
+      queue.push(captured);
+      this.pendingCapturedLeadsByCompany.set(companyId, queue.slice(-200));
+    }
 
     if (!isSynthetic) {
       cfg.status = 'connected';

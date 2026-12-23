@@ -20,10 +20,11 @@ import {
   LEAD_SOURCES,
   normalizeLeadTemperature,
   normalizePhoneForDuplicate,
+  UNASSIGNED_UID,
 } from './validation';
 import { buildSafeCsv, buildXlsxBytes, excelSerialToIsoDate } from './spreadsheet';
 
-export const UNASSIGNED_UID = 'unassigned';
+export { UNASSIGNED_UID };
 export const UNASSIGNED_NAME = 'Unassigned';
 
 export interface LeadImportFieldSpec {

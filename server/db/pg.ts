@@ -56,6 +56,11 @@ export const TABLES = {
     json: [] as string[],
     bytes: ['data'],
   },
+  integration_state: {
+    columns: ['provider', 'company_id', 'version', 'data', 'updated_at'],
+    json: ['data'],
+    bytes: [] as string[],
+  },
 } as const;
 
 export type TableName = keyof typeof TABLES;
@@ -93,6 +98,28 @@ export const SCHEMA = [
      uploaded_by  TEXT NOT NULL,
      created_at   TIMESTAMPTZ NOT NULL
    )`,
+  // Meta, Google Ads and website form connections (server/integrationStore.ts); secrets are encrypted.
+  `CREATE TABLE IF NOT EXISTS integration_state (
+     provider   TEXT NOT NULL,
+     company_id TEXT NOT NULL,
+     version    INTEGER NOT NULL,
+     data       JSONB NOT NULL,
+     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+     PRIMARY KEY (provider, company_id)
+   )`,
+  // Queue of lead events waiting for automation rules (server/automation.ts). Rows are short-lived,
+  // so this table is not part of TABLES (backup and restore).
+  `CREATE TABLE IF NOT EXISTS automation_jobs (
+     id         TEXT PRIMARY KEY,
+     company_id TEXT NOT NULL,
+     lead_id    TEXT NOT NULL,
+     triggers   JSONB NOT NULL,
+     attempts   INTEGER NOT NULL DEFAULT 0,
+     last_error TEXT NOT NULL DEFAULT '',
+     run_at     TIMESTAMPTZ NOT NULL,
+     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+   )`,
+  `CREATE INDEX IF NOT EXISTS automation_jobs_run_at_idx ON automation_jobs (run_at)`,
 ];
 
 function redactUrl(url: string): string {

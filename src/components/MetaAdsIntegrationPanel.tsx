@@ -111,6 +111,7 @@ interface ServerMetaStatusResponse {
     lastLeadReceivedAt: string;
     lastLeadName: string;
     lastLeadId: string;
+    lastCrmLeadId: string;
     totalLeadsCaptured: number;
     lastRealTestAt: string;
     lastRealTestStatus: string;
@@ -937,6 +938,10 @@ export function MetaAdsIntegrationPanel({
           json.status.connection.totalLeadsCaptured
         );
         createdLeadId = syncSummary.lastCreatedLeadId;
+        if (!createdLeadId && json.outcome?.capturedLeads.length) {
+          createdLeadId = json.status.connection.lastCrmLeadId || undefined;
+        }
+        onDataMutated?.();
       }
 
       const testedAt = new Date().toISOString();
@@ -989,6 +994,7 @@ export function MetaAdsIntegrationPanel({
         error?: string;
         event?: ServerEventDto;
         capturedLead?: CapturedMetaLeadPayload;
+        savedLead?: { leadId: string; outcome: 'created' | 'matched' | 'duplicate' };
         status?: ServerMetaStatusResponse;
       };
 
@@ -1016,13 +1022,16 @@ export function MetaAdsIntegrationPanel({
         });
       } else {
         const syncSummary = await syncPendingLeads(
-          json.status?.pendingCapturedLeads || (json.capturedLead ? [json.capturedLead] : []),
+          json.status?.pendingCapturedLeads || [],
           json.event ? [json.event] : [],
           json.status?.connection.totalLeadsCaptured || 0
         );
+        const created = syncSummary.createdCount + (json.savedLead?.outcome === 'created' ? 1 : 0);
+        const updated = syncSummary.updatedCount + (json.savedLead?.outcome === 'matched' ? 1 : 0);
+        onDataMutated?.();
         setFeedback({
           type: 'success',
-          text: `Failed event ${eventId} recovered cleanly (${syncSummary.createdCount} lead created, ${syncSummary.updatedCount} updated).`,
+          text: `Failed event ${eventId} recovered cleanly (${created} lead created, ${updated} updated).`,
         });
       }
 

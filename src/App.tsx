@@ -9,6 +9,7 @@ import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FieldVisitsView } from './components/FieldVisitsView';
 import { FollowUpsView } from './components/FollowUpsView';
+import { AutomationView } from './components/AutomationView';
 import { IntegrationsView } from './components/IntegrationsView';
 import { LayoutShell } from './components/LayoutShell';
 import { LeadsView } from './components/LeadsView';
@@ -609,6 +610,18 @@ function CompanyWorkspace({
           leads={leads}
           followUps={followUps}
           members={members}
+        />
+      )}
+
+      {section === 'automation' && membership.role !== 'sales_executive' && (
+        <AutomationView
+          company={company}
+          role={membership.role}
+          currentUserName={currentUserName}
+          members={members}
+          teams={workforceBundle.teams}
+          leads={leads}
+          onInspectLead={handleInspectLead}
         />
       )}
 

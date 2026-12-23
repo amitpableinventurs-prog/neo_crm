@@ -274,5 +274,5 @@ describe('auth, files and backups', () => {
     expect(
       (tables.stored_files as Array<{ data: Uint8Array }>).map((r) => Buffer.from(r.data).toString('base64'))
     ).toEqual(before.tables.stored_files!.map((r) => r.data));
-  });
+  }, 30_000); // boots a second embedded PostgreSQL
 });

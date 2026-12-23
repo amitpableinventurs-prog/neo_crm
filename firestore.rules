@@ -443,7 +443,7 @@ service cloud.firestore {
         isValidId(data.actorUid) &&
         isValidEmailStr(data.actorEmail) &&
         data.action is string && data.action.size() >= 2 && data.action.size() <= 100 &&
-        data.targetType in ['branding', 'pipeline', 'member', 'invite', 'settings', 'import', 'integration', 'privacy', 'workforce', 'attendance', 'field_visit'] &&
+        data.targetType in ['branding', 'pipeline', 'member', 'invite', 'settings', 'import', 'integration', 'privacy', 'workforce', 'attendance', 'field_visit', 'automation'] &&
         isValidId(data.targetId) &&
         data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 400 &&
         data.createdAt is timestamp;
@@ -603,7 +603,7 @@ service cloud.firestore {
         isValidId(data.id) &&
         isValidCompanyId(data.companyId) &&
         isValidId(data.recipientUid) &&
-        data.type in ['lead_assigned', 'followup_due_today', 'followup_overdue', 'hot_lead_priority', 'hot_lead_overdue'] &&
+        data.type in ['lead_assigned', 'followup_due_today', 'followup_overdue', 'hot_lead_priority', 'hot_lead_overdue', 'automation_alert'] &&
         data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
         data.message is string && data.message.size() >= 2 && data.message.size() <= 500 &&
         data.priority in ['low', 'medium', 'high'] &&

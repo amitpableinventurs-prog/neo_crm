@@ -279,7 +279,11 @@ export async function canRead(ctx: AccessContext, path: string, data: Data): Pro
     case 'notifications':
       return L.member && d.recipientUid === uid;
     case 'integrationEvents':
+    case 'automation_rules':
+    case 'automation_logs':
       return L.adminOrManager;
+    case 'automation_state':
+      return false;
     case 'workforce_states':
       return L.member && (docId === uid || L.adminOrManager);
     default: {
@@ -404,6 +408,11 @@ export async function canWrite(ctx: AccessContext, path: string, before: Data, a
       return L.member && (L.adminOrManager || after!.authorUid === uid);
     case 'importHistory':
       return L.member;
+    case 'automation_rules':
+      return L.adminOrManager;
+    case 'automation_logs':
+    case 'automation_state':
+      return false; // Written only by the server (server/automation.ts).
     case 'notifications':
       if (isDelete) return false;
       if (isCreate) return L.member;

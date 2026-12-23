@@ -36,7 +36,7 @@ async function main(): Promise<void> {
     .filter((n) => !n.startsWith('system.'))
     .sort();
 
-  const tables: Required<Snapshot['tables']> = { documents: [], auth_users: [], auth_meta: [], stored_files: [] };
+  const tables: Required<Snapshot['tables']> = { documents: [], auth_users: [], auth_meta: [], stored_files: [], integration_state: [] };
   const skipped: string[] = [];
 
   for (const name of names) {

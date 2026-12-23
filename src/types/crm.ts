@@ -47,7 +47,8 @@ export type NotificationType =
   | 'followup_due_today'
   | 'followup_overdue'
   | 'hot_lead_priority'
-  | 'hot_lead_overdue';
+  | 'hot_lead_overdue'
+  | 'automation_alert';
 
 export type LeadFollowUpFilter = 'all' | 'overdue' | 'due_today' | 'upcoming' | 'none';
 export type LeadSortField =
@@ -124,6 +125,7 @@ export type NavSection =
   | 'followups'
   | 'team'
   | 'reports'
+  | 'automation'
   | 'integrations'
   | 'settings'
   | 'profile';
@@ -140,7 +142,8 @@ export type CompanyAuditTargetType =
   | 'privacy'
   | 'workforce'
   | 'attendance'
-  | 'field_visit';
+  | 'field_visit'
+  | 'automation';
 export type CurrencyCode = 'INR' | 'USD' | 'AED' | 'GBP' | 'EUR' | 'SGD';
 export type AllowedImageMime = '' | 'image/png' | 'image/jpeg' | 'image/webp';
 
@@ -1111,4 +1114,85 @@ export interface WorkforceReportFilters {
   meetingOutcome: 'all' | MeetingOutcome;
 }
 
+// CRM automation rules (run on the server, see server/automation.ts)
+export type AutomationTriggerType =
+  | 'lead_created'
+  | 'lead_assigned'
+  | 'stage_changed'
+  | 'temperature_changed'
+  | 'lead_stale'
+  | 'followup_overdue';
 
+export type AutomationActionType =
+  | 'assign_specific'
+  | 'assign_round_robin'
+  | 'set_temperature'
+  | 'move_stage'
+  | 'create_followup'
+  | 'send_notification'
+  | 'add_note';
+
+export type AutomationRecipientMode =
+  | 'assignee'
+  | 'managers'
+  | 'admins'
+  | 'specific_member';
+
+export interface AutomationConditions {
+  source: 'any' | LeadSource;
+  city: string;
+  stage: string;
+  temperature: 'any' | LeadTemperature;
+  minDealValue: number;
+  onlyUnassigned: boolean;
+  staleDays: number;
+  overdueHours: number;
+}
+
+export interface AutomationAction {
+  type: AutomationActionType;
+  targetUid: string;
+  targetName: string;
+  teamId: string;
+  temperature: LeadTemperature;
+  stage: string;
+  delayHours: number;
+  followUpType: FollowUpType;
+  priority: FollowUpPriority;
+  recipientMode: AutomationRecipientMode;
+  titleTemplate: string;
+  noteTemplate: string;
+}
+
+export interface AutomationRule {
+  id: string;
+  companyId: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  trigger: AutomationTriggerType;
+  conditions: AutomationConditions;
+  actions: AutomationAction[];
+  runCount: number;
+  lastRunAtIso: string;
+  lastRunSummary: string;
+  createdByUid: string;
+  createdByName: string;
+  createdAt?: Timestamp | string | null;
+  updatedAt?: Timestamp | string | null;
+}
+
+export type AutomationLogStatus = 'success' | 'skipped' | 'failed';
+
+export interface AutomationLog {
+  id: string;
+  companyId: string;
+  ruleId: string;
+  ruleName: string;
+  trigger: AutomationTriggerType;
+  leadId: string;
+  status: AutomationLogStatus;
+  actionsSummary: string;
+  skipReason: string;
+  createdAt?: Timestamp | string | null;
+}

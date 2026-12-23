@@ -20,6 +20,7 @@ import {
   Users,
   UserSquare2,
   X,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ROLE_LABELS } from '../lib/validation';
@@ -58,6 +59,7 @@ const ALL_NAV_ITEMS: NavItemConfig[] = [
   { id: 'followups', label: 'Follow-ups', icon: CalendarClock },
   { id: 'team', label: 'Team', icon: Users },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
+  { id: 'automation', label: 'Automation', icon: Zap, managerOrAdminOnly: true },
   { id: 'integrations', label: 'Integrations', icon: Plug },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];

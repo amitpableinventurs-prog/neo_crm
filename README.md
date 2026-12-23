@@ -73,6 +73,8 @@ All tenant business data is isolated under `companies/{companyId}/...` with matc
 | `companies/{companyId}/followups/{followUpId}` | Tenant | Follow-up tasks (`phone_call`, `whatsapp`, `email`, `meeting`, `demo`, `test_drive`, `general`), due date/time, priority, and completion status. **Super Admin denied.** |
 | `companies/{companyId}/interactions/{interactionId}` | Tenant | Append-only lead activity timeline (calls, stage moves, reassignments, notes). **Super Admin denied.** |
 | `companies/{companyId}/notifications/{notifId}` | Tenant | Recipient-scoped in-app alerts (assignments, hot-lead reminders, overdue tasks). |
+| `companies/{companyId}/automation_rules/{ruleId}` | Tenant | Automation rules, managed by Client Admins and Sales Managers (**Automation** page). They run on the server (`server/automation.ts`): lead events are queued in the `automation_jobs` table in the same transaction as the lead write; stale-lead and overdue rules are checked every 15 minutes. |
+| `companies/{companyId}/automation_logs/{logId}` | Tenant | History of rule runs, written only by the server and kept for 90 days. |
 | `companies/{companyId}/auditLogs/{logId}` | Tenant | Immutable company-level security & operational audit log (imports, exports, erasures, settings changes). |
 | `companies/{companyId}/brandingAssets/{assetId}` | Tenant | Resized inline brand logo/favicon storage. Uploaded images are stored in the `stored_files` table and served from `/api/files/<id>`. |
 
@@ -126,7 +128,7 @@ All variables are listed in `/.env.example`. Never commit real values to Git and
 | `META_APP_SECRET` | Server Secret | Meta Ads only | Official Meta App Secret used for OAuth exchange and `X-Hub-Signature-256` HMAC verification. |
 | `META_WEBHOOK_VERIFY_TOKEN` | Server Secret | Meta Ads only | Secret token verified during Meta `GET /api/webhooks/meta` hub challenge. |
 | `META_GRAPH_API_VERSION` | Server | Meta Ads only | Meta Graph API version (default `v21.0`). |
-| `META_TOKEN_ENCRYPTION_KEY` | Server Secret | Recommended | 64-char (32-byte) hex key for AES-256-GCM encryption at rest of server-held integration tokens/keys. |
+| `META_TOKEN_ENCRYPTION_KEY` | Server Secret | Recommended | 64-char (32-byte) hex key for AES-256-GCM encryption at rest of server-held integration tokens/keys. Without it a key generated once and stored in the database is used. Changing it later makes saved Meta/Google connections unreadable: reconnect them. |
 | `VITE_ENABLE_SANDBOX_TOOLS` | Client (Dev Only) | No | Local dev opt-in only (`false`/unset in prod). Permanently ignored in Vite production builds. |
 
 ---
@@ -164,7 +166,7 @@ All variables are listed in `/.env.example`. Never commit real values to Git and
 
 ## 9. Known Limitations
 
-1. **Webhook Persistence**: Meta Ads OAuth tokens, Google Ads per-tenant webhook keys, Website Capture tokens, and pending webhook ingestion queues currently reside in Node.js server memory (`server/metaLeadAds.ts`, `server/googleAdsLeads.ts`, `server/websiteLeadCapture.ts`). A server restart, or running more than one server process, resets or splits that integration state until it is moved into PostgreSQL.
+1. **Webhook Persistence**: Meta, Google Ads and website leads are saved in PostgreSQL before the webhook is answered (`server/leadCapture.ts`); if saving fails the sender gets an error and can send again. Connection settings, encrypted tokens/keys and assignment rotation are stored in the `integration_state` table (`server/integrationStore.ts`) and survive restarts. The website form's rate-limit counters and 10-minute repeat guard are still kept per server process.
 2. **Client-Side Analytics & Report Cap**: Dashboard and report queries enforce a cost-safety cap of **2,000 leads per query window** (with explicit truncation indicators in the UI). High-volume enterprise tenants exceeding 2,000 leads within a single date range will require server-side pre-aggregated rollup counters in a future phase.
 3. **Google Ads Webhook Scope**: Google Ads Lead Form webhooks deliver **only** submissions from Google Ads Lead Form Assets; they do not automatically pull all Google Ads website conversions (use the built-in Website Lead Capture endpoint with GCLID/UTM tracking for website enquiries).
 4. **Manual Commercial Billing**: Subscription amounts, payment statuses, and renewal dates in Super Admin Console are tracked manually by Neonage operations; no automated payment gateway (Razorpay/Stripe) is attached by design.

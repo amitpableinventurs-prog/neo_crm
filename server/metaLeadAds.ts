@@ -10,6 +10,7 @@ import type {
   MetaLeadFormSummary,
   MetaPageSummary,
 } from '../src/types/crm.ts';
+import { metaLeadToCapturedLead, type LeadSink, type SavedLead } from './leadCapture.ts';
 
 export const DEFAULT_META_GRAPH_VERSION = process.env.META_GRAPH_API_VERSION || 'v21.0';
 
@@ -104,6 +105,8 @@ export interface ServerTenantMetaConnection {
   lastLeadReceivedAt: string;
   lastLeadName: string;
   lastLeadId: string;
+  /** CRM id of the lead saved from the last delivery. */
+  lastCrmLeadId: string;
   totalLeadsCaptured: number;
   lastRealTestAt: string;
   lastRealTestStatus: string;
@@ -169,13 +172,20 @@ export interface MetaOAuthStateRecord {
 // Server-Side Secret Encryption (AES-256-GCM) — Never exposed to frontend
 // ============================================================================
 
-const EPHEMERAL_FALLBACK_KEY = crypto.randomBytes(32);
+// Replaced at startup by a key kept in the database, so stored secrets stay readable after a restart.
+let fallbackKey = crypto.randomBytes(32);
+
+export function setFallbackEncryptionKey(key: Buffer): void {
+  if (key.length !== 32) throw new Error('The fallback encryption key must be 32 bytes.');
+  fallbackKey = Buffer.from(key);
+}
+
 const SYNTHETIC_HMAC_SECRET = crypto.randomBytes(32).toString('hex');
 
 function resolveEncryptionKey(): Buffer {
   const configured = (process.env.META_TOKEN_ENCRYPTION_KEY || '').trim();
   if (!configured) {
-    return EPHEMERAL_FALLBACK_KEY;
+    return fallbackKey;
   }
   if (/^[a-fA-F0-9]{64}$/.test(configured)) {
     return Buffer.from(configured, 'hex');
@@ -903,12 +913,43 @@ export class MetaLeadAdsEngine {
   // Pending server-captured leads awaiting Firestore write acknowledgement
   private pendingCapturedLeadsByCompany = new Map<string, CapturedMetaLeadPayload[]>();
 
+  /** Saves each lead to the database as it arrives. Without it, leads wait in memory for a browser. */
+  leadSink: LeadSink | null = null;
+  private touched = new Set<string>();
+
+  exportState(companyId: string): Record<string, unknown> {
+    return {
+      ...(this.connectionsByCompany.get(companyId) ?? this.getOrCreateConnection(companyId)),
+      _events: this.eventLogsByCompany.get(companyId) || [],
+      _oauthStates: [...this.oauthStates.values()].filter((s) => s.companyId === companyId && s.expiresAt > Date.now()),
+    };
+  }
+
+  importState(companyId: string, state: Record<string, unknown>): void {
+    const { _events, _oauthStates, ...connection } = state;
+    const conn = this.getOrCreateConnection(companyId);
+    if (this.pageToCompany.get(conn.connectedPageId) === companyId) this.pageToCompany.delete(conn.connectedPageId);
+    // Updated in place: a request in progress may hold this object.
+    Object.assign(conn, connection, { companyId });
+    if (conn.connectedPageId) this.pageToCompany.set(conn.connectedPageId, companyId);
+    this.eventLogsByCompany.set(companyId, (_events as ServerMetaEventLog[]) || []);
+    for (const [key, rec] of this.oauthStates) if (rec.companyId === companyId) this.oauthStates.delete(key);
+    for (const rec of (_oauthStates as MetaOAuthStateRecord[]) || []) this.oauthStates.set(rec.state, rec);
+  }
+
+  takeTouched(): string[] {
+    const ids = [...this.touched];
+    this.touched.clear();
+    return ids;
+  }
+
   createOAuthState(companyId: string, uid: string, redirectUri: string): string {
     const now = Date.now();
     // Prune expired OAuth states
     for (const [key, rec] of this.oauthStates.entries()) {
       if (rec.expiresAt < now) this.oauthStates.delete(key);
     }
+    this.touched.add(companyId);
     const state = crypto.randomBytes(24).toString('hex');
     this.oauthStates.set(state, {
       state,
@@ -924,11 +965,13 @@ export class MetaLeadAdsEngine {
     const rec = this.oauthStates.get(state);
     if (!rec) return null;
     this.oauthStates.delete(state);
+    this.touched.add(rec.companyId);
     if (rec.expiresAt < Date.now()) return null;
     return rec;
   }
 
   getOrCreateConnection(companyId: string): ServerTenantMetaConnection {
+    this.touched.add(companyId);
     const existing = this.connectionsByCompany.get(companyId);
     if (existing) return existing;
     const env = getMetaServerEnvStatus();
@@ -956,6 +999,7 @@ export class MetaLeadAdsEngine {
       lastLeadReceivedAt: '',
       lastLeadName: '',
       lastLeadId: '',
+      lastCrmLeadId: '',
       totalLeadsCaptured: 0,
       lastRealTestAt: '',
       lastRealTestStatus: '',
@@ -1016,6 +1060,7 @@ export class MetaLeadAdsEngine {
         lastLeadReceivedAt: conn.lastLeadReceivedAt,
         lastLeadName: conn.lastLeadName,
         lastLeadId: conn.lastLeadId,
+        lastCrmLeadId: conn.lastCrmLeadId,
         totalLeadsCaptured: conn.totalLeadsCaptured,
         lastRealTestAt: conn.lastRealTestAt,
         lastRealTestStatus: conn.lastRealTestStatus,
@@ -1227,6 +1272,7 @@ export class MetaLeadAdsEngine {
   }
 
   recordEventLog(log: ServerMetaEventLog): void {
+    this.touched.add(log.companyId);
     const list = this.eventLogsByCompany.get(log.companyId) || [];
     const idx = list.findIndex((e) => e.id === log.id);
     if (idx >= 0) {
@@ -1322,6 +1368,7 @@ export class MetaLeadAdsEngine {
     let duplicateCount = 0;
     let failedCount = 0;
     let ignoredCount = 0;
+    let saveFailed = false;
 
     for (const entry of payload.entry) {
       const entryPageId = String(entry.id || '').trim();
@@ -1384,7 +1431,7 @@ export class MetaLeadAdsEngine {
 
         // Step 6 (Idempotency Gate): Check provider leadgen_id before outbound Graph API call
         const seenSet = this.processedLeadIdsByCompany.get(companyId) || new Set<string>();
-        if (seenSet.has(leadgenId)) {
+        const skipDuplicate = () => {
           duplicateCount++;
           const dupEvent: ServerMetaEventLog = {
             id: `meta_evt_${crypto.randomBytes(8).toString('hex')}`,
@@ -1404,6 +1451,9 @@ export class MetaLeadAdsEngine {
           };
           this.recordEventLog(dupEvent);
           events.push(dupEvent);
+        };
+        if (seenSet.has(leadgenId)) {
+          skipDuplicate();
           continue;
         }
 
@@ -1490,6 +1540,9 @@ export class MetaLeadAdsEngine {
         }
 
         // Steps 4–11: Map fields, normalize phone/email, set Meta Ads source + Unclassified temp + assignment
+        if (this.leadSink) {
+          conn.roundRobinMembers = await this.leadSink.activeMembers(companyId, false).catch(() => conn.roundRobinMembers);
+        }
         const captured = this.materializeCapturedLead({
           companyId,
           conn,
@@ -1500,12 +1553,50 @@ export class MetaLeadAdsEngine {
           isSynthetic,
         });
 
-        seenSet.add(leadgenId);
-        this.processedLeadIdsByCompany.set(companyId, seenSet);
-
-        const queue = this.pendingCapturedLeadsByCompany.get(companyId) || [];
-        queue.push(captured);
-        this.pendingCapturedLeadsByCompany.set(companyId, queue.slice(-200));
+        if (this.leadSink) {
+          let saved: SavedLead;
+          try {
+            saved = await this.leadSink.save(metaLeadToCapturedLead(captured));
+          } catch (err) {
+            console.error('[meta-ads] lead could not be saved:', err instanceof Error ? err.message : err);
+            failedCount++;
+            saveFailed = true;
+            const failEvent: ServerMetaEventLog = {
+              id: `meta_evt_${crypto.randomBytes(8).toString('hex')}`,
+              companyId,
+              provider: 'meta_ads',
+              eventType: isSynthetic ? 'synthetic_test' : 'api_error',
+              status: 'failed',
+              providerLeadId: leadgenId,
+              pageId,
+              formId,
+              errorCode: 'LEAD_SAVE_FAILED',
+              errorMessage: 'The lead could not be saved. Meta was asked to send it again.',
+              retryCount: attempts,
+              isSynthetic,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+              retryPayload: { leadgenId, pageId, formId, adId, syntheticGraphLead },
+            };
+            this.recordEventLog(failEvent);
+            events.push(failEvent);
+            continue;
+          }
+          seenSet.add(leadgenId);
+          this.processedLeadIdsByCompany.set(companyId, seenSet);
+          // Already in the database, e.g. received before a restart or by another server process.
+          if (saved.outcome === 'duplicate') {
+            skipDuplicate();
+            continue;
+          }
+          conn.lastCrmLeadId = saved.leadId;
+        } else {
+          seenSet.add(leadgenId);
+          this.processedLeadIdsByCompany.set(companyId, seenSet);
+          const queue = this.pendingCapturedLeadsByCompany.get(companyId) || [];
+          queue.push(captured);
+          this.pendingCapturedLeadsByCompany.set(companyId, queue.slice(-200));
+        }
 
         conn.lastLeadReceivedAt = captured.capturedAt;
         conn.lastLeadName = captured.fullName;
@@ -1543,8 +1634,9 @@ export class MetaLeadAdsEngine {
     }
 
     return {
-      httpStatus: 200,
-      accepted: true,
+      // An error makes Meta send the delivery again; leads already saved are then skipped.
+      httpStatus: saveFailed ? 500 : 200,
+      accepted: !saveFailed,
       isSynthetic,
       processedCount,
       duplicateCount,
@@ -1569,6 +1661,7 @@ export class MetaLeadAdsEngine {
   }): Promise<{
     ok: boolean;
     capturedLead?: CapturedMetaLeadPayload;
+    savedLead?: SavedLead;
     event?: ServerMetaEventLog;
     error?: string;
   }> {
@@ -1635,6 +1728,9 @@ export class MetaLeadAdsEngine {
       graphLead = fetched.lead;
     }
 
+    if (this.leadSink) {
+      conn.roundRobinMembers = await this.leadSink.activeMembers(params.companyId, false).catch(() => conn.roundRobinMembers);
+    }
     const captured = this.materializeCapturedLead({
       companyId: params.companyId,
       conn,
@@ -1645,11 +1741,27 @@ export class MetaLeadAdsEngine {
       isSynthetic: target.isSynthetic,
     });
 
+    let savedLead: SavedLead | undefined;
+    if (this.leadSink) {
+      try {
+        savedLead = await this.leadSink.save(metaLeadToCapturedLead(captured));
+      } catch (err) {
+        console.error('[meta-ads] lead could not be saved:', err instanceof Error ? err.message : err);
+        target.retryCount += 1;
+        target.errorCode = 'LEAD_SAVE_FAILED';
+        target.errorMessage = 'The lead could not be saved. Please retry.';
+        target.updatedAt = new Date().toISOString();
+        this.recordEventLog(target);
+        return { ok: false, error: target.errorMessage, event: target };
+      }
+      conn.lastCrmLeadId = savedLead.leadId;
+    } else {
+      const queue = this.pendingCapturedLeadsByCompany.get(params.companyId) || [];
+      queue.push(captured);
+      this.pendingCapturedLeadsByCompany.set(params.companyId, queue.slice(-200));
+    }
     seenSet.add(leadgenId);
     this.processedLeadIdsByCompany.set(params.companyId, seenSet);
-    const queue = this.pendingCapturedLeadsByCompany.get(params.companyId) || [];
-    queue.push(captured);
-    this.pendingCapturedLeadsByCompany.set(params.companyId, queue.slice(-200));
 
     conn.lastLeadReceivedAt = captured.capturedAt;
     conn.lastLeadName = captured.fullName;
@@ -1666,7 +1778,7 @@ export class MetaLeadAdsEngine {
     target.updatedAt = captured.capturedAt;
     this.recordEventLog(target);
 
-    return { ok: true, capturedLead: captured, event: target };
+    return { ok: true, capturedLead: captured, savedLead, event: target };
   }
 
   private materializeCapturedLead(params: {

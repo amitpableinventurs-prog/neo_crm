@@ -32,6 +32,7 @@ import type {
   PreferredContactChannel,
   TenantRole,
 } from '../types/crm';
+import { UNASSIGNED_NAME, UNASSIGNED_UID } from '../lib/leadImportExport';
 import { LeadTemperatureBadge } from './LeadTemperatureBadge';
 
 interface LeadFormModalProps {
@@ -197,6 +198,7 @@ export function LeadFormModal({
       const targetMember = activeMembers.find((m) => (m.uid || m.id) === targetUid);
       const targetName =
         targetMember?.displayName ||
+        (targetUid === UNASSIGNED_UID ? UNASSIGNED_NAME : '') ||
         (editingLead && targetUid === editingLead.assignedToUid
           ? editingLead.assignedToName
           : currentUserName);
@@ -593,12 +595,13 @@ export function LeadFormModal({
                     onChange={(e) => setAssignedToUid(e.target.value)}
                     className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg bg-white"
                   >
+                    <option value={UNASSIGNED_UID}>{UNASSIGNED_NAME} (automation can assign)</option>
                     {activeMembers.map((m) => (
                       <option key={m.id} value={m.uid || m.id}>
                         {m.displayName}
                       </option>
                     ))}
-                    {!activeMembers.some((m) => (m.uid || m.id) === assignedToUid) && (
+                    {assignedToUid !== UNASSIGNED_UID && !activeMembers.some((m) => (m.uid || m.id) === assignedToUid) && (
                       <option value={assignedToUid}>
                         {editingLead?.assignedToName || currentUserName}
                       </option>

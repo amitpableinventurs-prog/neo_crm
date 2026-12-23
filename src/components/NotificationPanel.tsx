@@ -7,6 +7,7 @@ import {
   Flame,
   RefreshCw,
   UserPlus,
+  Zap,
   X,
 } from 'lucide-react';
 import { DEFAULT_CRM_TIMEZONE, type WorkspaceAlertItem } from '../lib/pipelineAutomation';
@@ -53,6 +54,9 @@ export function NotificationPanel({
     }
     if (item.type === 'hot_lead_priority') {
       return <Flame className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />;
+    }
+    if (item.type === 'automation_alert') {
+      return <Zap className="w-4 h-4 text-[#142A48] shrink-0 mt-0.5" />;
     }
     if (item.type === 'lead_assigned') {
       return <UserPlus className="w-4 h-4 text-[#142A48] shrink-0 mt-0.5" />;

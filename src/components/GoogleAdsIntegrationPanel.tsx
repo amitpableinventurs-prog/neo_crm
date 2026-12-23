@@ -63,6 +63,7 @@ interface ServerGoogleAdsStatusResponse {
     defaultAssigneeName: string;
     lastSubmissionAt: string;
     lastLeadId: string;
+    lastCrmLeadId: string;
     totalLeadsCaptured: number;
     lastTestAt: string;
     lastTestStatus: string;
@@ -473,6 +474,7 @@ export function GoogleAdsIntegrationPanel({
       if (body.status) {
         setServerStatus(body.status);
         await syncPendingLeadsIfAny(body.status, firestoreConfig);
+        onDataMutated?.();
         for (const evt of body.status.events.slice(0, 3)) {
           await upsertIntegrationEvent(company.id, {
             id: evt.id,
@@ -542,7 +544,7 @@ export function GoogleAdsIntegrationPanel({
     serverStatus?.connection.totalLeadsCaptured || 0,
     firestoreConfig?.totalLeadsCaptured || 0
   );
-  const lastLeadId = firestoreConfig?.lastLeadId || '';
+  const lastLeadId = serverStatus?.connection.lastCrmLeadId || firestoreConfig?.lastLeadId || '';
 
   return (
     <div className="space-y-6">

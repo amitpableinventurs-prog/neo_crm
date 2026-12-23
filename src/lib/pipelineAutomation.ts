@@ -1,9 +1,9 @@
-import { UNASSIGNED_UID } from './leadImportExport';
 import {
   DEFAULT_TIMEZONE,
   getLeadTemperature,
   LEAD_TEMPERATURE_META,
-} from './validation';
+  UNASSIGNED_UID,
+} from './validation.ts'; // explicit extension: the server runs this file directly in Node
 import type {
   Company,
   FollowUp,
@@ -17,6 +17,10 @@ import type {
 } from '../types/crm';
 
 export const DEFAULT_CRM_TIMEZONE = DEFAULT_TIMEZONE; // 'Asia/Kolkata'
+
+/** Note on an auto-created task whose date a person had already chosen; automation must not move it. */
+export const PRESERVED_DATE_NOTE =
+  'Auto-created on lead assignment — preserving customer follow-up schedule.';
 
 export interface FollowUpAutomationIntervals {
   hotFollowUpHours: number;
@@ -586,7 +590,7 @@ export function planAssignmentFollowUp(params: {
 
   const dueAt = useExistingDate ? new Date(existingDueMs).toISOString() : suggestion.dueAtIso;
   const note = useExistingDate
-    ? `Auto-created on lead assignment — preserving customer follow-up schedule.`
+    ? PRESERVED_DATE_NOTE
     : `Auto-created on lead assignment — ${suggestion.summary}.`;
 
   return {

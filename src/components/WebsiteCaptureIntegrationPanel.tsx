@@ -64,6 +64,7 @@ interface ServerWebsiteCaptureStatusResponse {
     defaultAssigneeName: string;
     lastSubmissionAt: string;
     lastLeadId: string;
+    lastCrmLeadId: string;
     totalLeadsCaptured: number;
     spamBlockedCount: number;
     rateLimitedCount: number;
@@ -522,6 +523,7 @@ export function WebsiteCaptureIntegrationPanel({
       if (body.status) {
         setServerStatus(body.status);
         await syncPendingLeadsIfAny(body.status, firestoreConfig);
+        onDataMutated?.();
         for (const evt of body.status.events.slice(0, 3)) {
           await upsertIntegrationEvent(company.id, {
             id: evt.id,
@@ -570,6 +572,7 @@ export function WebsiteCaptureIntegrationPanel({
   const effectiveStatus: WebsiteCaptureStatus =
     serverStatus?.connection.status || firestoreConfig?.status || 'not_configured';
   const statusMeta = WEBSITE_STATUS_META[effectiveStatus];
+  const lastLeadId = serverStatus?.connection.lastCrmLeadId || firestoreConfig?.lastLeadId || '';
   const formToken = serverStatus?.connection.formToken || firestoreConfig?.formToken || '';
   const endpointUrl =
     serverStatus?.endpointUrl ||
@@ -729,12 +732,12 @@ export function WebsiteCaptureIntegrationPanel({
             <p className="font-mono-num text-xs font-semibold text-[#142A48] mt-1">
               {lastSubmissionAt ? formatDateTime(lastSubmissionAt, timezone) : 'No live submissions yet'}
             </p>
-            {firestoreConfig?.lastLeadId && onInspectLead && (
+            {lastLeadId && onInspectLead && (
               <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-600">
-                <span className="font-mono-num truncate">{firestoreConfig.lastLeadId}</span>
+                <span className="font-mono-num truncate">{lastLeadId}</span>
                 <button
                   type="button"
-                  onClick={() => onInspectLead(firestoreConfig.lastLeadId)}
+                  onClick={() => onInspectLead(lastLeadId)}
                   className="text-blue-700 hover:underline shrink-0"
                 >
                   View Lead

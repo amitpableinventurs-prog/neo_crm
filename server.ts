@@ -40,6 +40,8 @@ import {
   verifyToken,
 } from './server/db/localAuth.ts';
 import { createLocalBackendRouter } from './server/db/routes.ts';
+import { startAutomation } from './server/automation.ts';
+import { startIntegrations, withIntegrationState } from './server/integrationStore.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -252,6 +254,7 @@ async function startServer(): Promise<void> {
   await startChangeFeed();
   await initLocalAuth();
   await seedSuperAdminAccount();
+  await startIntegrations();
   console.log(`[db] Connected to ${describeDatabase()}`);
 
   const app = express();
@@ -312,6 +315,8 @@ async function startServer(): Promise<void> {
   app.use('/api/tenant', authenticatedApiLimiter);
   app.use('/api/integrations', authenticatedApiLimiter);
   app.use('/api/webhooks', webhookLimiter);
+  // Load and save the ad and website form connections around every request that uses them.
+  app.use(['/api/integrations', '/api/webhooks', '/api/public/website-leads'], withIntegrationState);
 
   // Cloud Run readiness & health endpoint
   app.get('/api/health', (_req, res) => {
@@ -2080,6 +2085,8 @@ async function startServer(): Promise<void> {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
+
+  startAutomation();
 
   const port = Number(process.env.PORT) || 3000;
   app.listen(port, '0.0.0.0', () => {

@@ -525,12 +525,22 @@ export type WriteAuthorizer = (
   after: Record<string, unknown> | null
 ) => Promise<boolean>;
 
+export interface DocumentChange {
+  path: string;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+}
+
+/** Runs inside the commit's SQL transaction, after the documents are written. Use only `tx`. */
+export type CommitHook = (tx: Sql, changes: DocumentChange[]) => Promise<void>;
+
 class ConcurrentChange extends Error {}
 
 async function attemptCommit(
   ops: WriteOp[],
   preconditions: Precondition[],
-  authorize?: WriteAuthorizer
+  authorize?: WriteAuthorizer,
+  hook?: CommitHook
 ): Promise<string[]> {
   for (const pre of preconditions) {
     const current = await getDocument(pre.path);
@@ -619,6 +629,12 @@ async function attemptCommit(
         [path, collectionId, parent, (versions.get(path) || 0) + 1, json]
       );
     }
+    if (hook) {
+      await hook(
+        tx,
+        paths.map((path) => ({ path, before: originals.get(path) ?? null, after: working.get(path) ?? null }))
+      );
+    }
     for (const payload of notifyPayloads(paths)) {
       await tx.query('SELECT pg_notify($1, $2)', [CHANGE_CHANNEL, payload]);
     }
@@ -629,7 +645,8 @@ async function attemptCommit(
 export async function commitWrites(
   ops: WriteOp[],
   preconditions: Precondition[] = [],
-  authorize?: WriteAuthorizer
+  authorize?: WriteAuthorizer,
+  hook?: CommitHook
 ): Promise<void> {
   if (!Array.isArray(ops) || ops.length > 2000) {
     throw new StoreError('invalid-argument', 'A commit may contain at most 2000 writes.');
@@ -639,7 +656,7 @@ export async function commitWrites(
   const changed = await withWriteLock(async () => {
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await attemptCommit(ops, preconditions, authorize);
+        return await attemptCommit(ops, preconditions, authorize, hook);
       } catch (err) {
         if (!(err instanceof ConcurrentChange)) throw err;
         if (attempt >= 5) {

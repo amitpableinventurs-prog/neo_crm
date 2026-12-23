@@ -29,6 +29,8 @@ export const ALLOWED_IMAGE_MIMES: ReadonlyArray<Exclude<AllowedImageMime, ''>> =
 export const DEFAULT_BRAND_PRIMARY = '#142A48';
 export const DEFAULT_BRAND_ACCENT = '#D4AF37';
 export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
+/** assignedToUid of a lead that has no owner. */
+export const UNASSIGNED_UID = 'unassigned';
 export const DEFAULT_CURRENCY: CurrencyCode = 'INR';
 
 export const APEX_LOGO_URL = '/src/assets/images/logo_apex_motors_1795594823077.jpg';

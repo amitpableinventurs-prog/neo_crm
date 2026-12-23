@@ -97,7 +97,7 @@ export function snapshotToSql(snapshot: Snapshot): string {
   const lines = [
     '-- Neonage CRM PostgreSQL export',
     `-- Created ${snapshot.createdAt} from ${snapshot.source}`,
-    '-- Contains password hashes and the session signing secret: keep this file private.',
+    '-- Contains password hashes, the session signing secret and ad account connections: keep this file private.',
     "SET client_encoding = 'UTF8';",
     'SET standard_conforming_strings = on;',
     'BEGIN;',
@@ -128,11 +128,16 @@ export function snapshotToSql(snapshot: Snapshot): string {
 /** Replaces the contents of every table present in the snapshot, atomically. */
 export async function importSnapshot(database: Database, snapshot: Snapshot): Promise<void> {
   await database.transaction(async (tx) => {
+    const { rows: key } = await tx.query<{ value: string }>(`SELECT value FROM auth_meta WHERE key = 'integration_key'`);
     for (const name of TABLE_NAMES) {
       const rows = snapshot.tables[name];
       if (!rows) continue;
       await tx.query(`DELETE FROM ${name}`);
       await insertRows(tx, name, rows);
+    }
+    // A backup from before connections were stored leaves the current ones in place: keep their key too.
+    if (!snapshot.tables.integration_state && key[0]) {
+      await tx.query(`INSERT INTO auth_meta (key, value) VALUES ('integration_key', $1) ON CONFLICT (key) DO NOTHING`, [key[0].value]);
     }
   });
 }

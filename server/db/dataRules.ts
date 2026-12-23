@@ -14,6 +14,7 @@
  */
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { automationRuleProblem } from '../../src/lib/automationEngine.ts';
 
 // ---------------------------------------------------------------------------
 // Tokenizer and parser
@@ -691,6 +692,12 @@ export class DataRules {
       validator = COMPANY_VALIDATORS[seg[2]];
       if (validator && this.evaluator.call('isValidId', [docId]) !== true) return 'invalid document id';
       if (seg[2] === 'integrations') args = [docId, after];
+    }
+
+    if (seg.length === 4 && seg[2] === 'automation_rules') {
+      if (after.id !== docId || after.companyId !== seg[1]) return 'automation rule id or company does not match its path';
+      if (before && !equal(before.createdAt, after.createdAt)) return 'field "createdAt" cannot be changed';
+      return automationRuleProblem(after);
     }
 
     if (!validator) return null; // Collections without rules keep only the structural checks.

@@ -5,6 +5,7 @@
  */
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
 import { createRateLimitMiddleware } from '../rateLimiter.ts';
+import { enqueueLeadEvents, scanCompany, wakeAutomationWorker } from '../automation.ts';
 import { AccessContext, canRead, canWrite } from './accessPolicy.ts';
 import { dataRules } from './dataRules.ts';
 import { getStoredFile, saveUploadedFile } from './files.ts';
@@ -82,7 +83,7 @@ export function createLocalBackendRouter(options: {
   // Loads the field validators from firestore.rules; throws at startup if they cannot be read.
   const rules = dataRules();
   // Only parse bodies for our own routes; webhook routes rely on the global raw-body parser.
-  router.use(['/auth', '/db'], express.json({ limit: '15mb' }));
+  router.use(['/auth', '/db', '/automation'], express.json({ limit: '15mb' }));
 
   const contextFor = (user: VerifiedToken) =>
     new AccessContext({ uid: user.uid, email: normalizeEmail(user.email) }, options.isBootstrapSuperAdminEmail);
@@ -317,13 +318,33 @@ export function createLocalBackendRouter(options: {
           const problem = rules.check(path, before, after);
           if (problem) throw new StoreError('permission-denied', `Invalid data for ${path}: ${problem}`);
           return true;
-        }
+        },
+        enqueueLeadEvents
       );
+      wakeAutomationWorker();
       res.json({ ok: true });
     } catch (err) {
       if (err instanceof StoreError && err.code === 'permission-denied') {
         console.warn(`[access] denied write by ${req.localUser!.email}: ${err.message}`.slice(0, 600));
       }
+      sendStoreError(res, err);
+    }
+  });
+
+  // ------------------------------------------------------------ automation
+  /** Runs the stale-lead and overdue-follow-up rules now instead of waiting for the next timed scan. */
+  router.post('/automation/scan', requireLocalUser, async (req: LocalAuthedRequest, res: Response) => {
+    const companyId = String(req.body?.companyId || '');
+    try {
+      const access = await contextFor(req.localUser!).company(companyId);
+      const allowed =
+        access.memberActive && access.companyActive && (access.role === 'client_admin' || access.role === 'sales_manager');
+      if (!allowed) {
+        res.status(403).json({ code: 'permission-denied', error: 'Only Admins and Sales Managers can run automation.' });
+        return;
+      }
+      res.json(await scanCompany(companyId));
+    } catch (err) {
       sendStoreError(res, err);
     }
   });
