@@ -800,7 +800,7 @@ export function WebsiteCaptureIntegrationPanel({
             type="text"
             readOnly
             value={endpointUrl || 'Click "Create Form Endpoint" to provision your public URL'}
-            className="flex-1 px-3 py-2 text-xs font-mono-num bg-[#F5F7FA] border border-slate-200 rounded-lg text-slate-700"
+            className="flex-1 min-w-0 px-3 py-2 text-xs font-mono-num bg-[#F5F7FA] border border-slate-200 rounded-lg text-slate-700"
           />
           <button
             type="button"

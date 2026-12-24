@@ -356,7 +356,7 @@ export function PipelineView({
       </div>
 
       {/* Kanban Board */}
-      <div className="overflow-x-auto pb-4">
+      <div className="relative overflow-x-auto pb-4">
         <div className="flex gap-3.5 min-w-max items-start">
           {boardStages.map((stage) => {
             const stageLeads = activeLeads.filter((l) => l.stage === stage);
@@ -373,7 +373,7 @@ export function PipelineView({
                   if (dragOverStage === stage) setDragOverStage(null);
                 }}
                 onDrop={(e) => handleDrop(e, stage)}
-                className={`w-[300px] bg-white border rounded-xl flex flex-col shrink-0 transition-colors ${
+                className={`w-[min(300px,82vw)] bg-white border rounded-xl flex flex-col shrink-0 transition-colors ${
                   isDropTarget
                     ? 'border-[#142A48] ring-1 ring-[#142A48]/25'
                     : 'border-slate-200'

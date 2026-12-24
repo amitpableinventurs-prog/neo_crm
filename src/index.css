@@ -43,6 +43,96 @@
   }
 }
 
+/* Icons keep their size when the text beside them wraps. */
+.lucide {
+  flex-shrink: 0;
+}
+
+/* Phones */
+@media screen and (max-width: 767px) {
+  /* iOS zooms the page when a focused field has text smaller than 16px. */
+  input:not([type='checkbox'], [type='radio'], [type='color'], [type='file']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  /* Wide tables scroll sideways instead of squeezing their columns. */
+  .overflow-x-auto > table:not(.mobile-cards) {
+    min-width: 640px;
+  }
+
+  /* Tables marked mobile-cards show each row as a card. */
+  .mobile-cards,
+  .mobile-cards > tbody {
+    display: block;
+  }
+
+  .mobile-cards > thead {
+    display: none;
+  }
+
+  .mobile-cards > tbody > tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+    padding: 14px 16px;
+  }
+
+  .mobile-cards > tbody > tr > td {
+    display: block;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .mobile-cards > tbody > tr > td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+    font-family: "DM Sans", sans-serif;
+    font-size: 11px;
+    font-weight: 400;
+    color: #64748b;
+  }
+
+  .mobile-cards > tbody > tr > td select {
+    width: 100%;
+    max-width: none;
+  }
+
+  .mobile-cards > tbody > tr > td[data-cell='title'],
+  .mobile-cards > tbody > tr > td[data-cell='actions'] {
+    grid-column: 1 / -1;
+  }
+
+  .mobile-cards > tbody > tr > td[data-cell='title'] {
+    order: -1;
+  }
+
+  .mobile-cards > tbody > tr > td[data-cell='select'] {
+    position: absolute;
+    top: 14px;
+    right: 16px;
+  }
+
+  .mobile-cards > tbody > tr:has(> td[data-cell='select']) > td[data-cell='title'] {
+    padding-right: 32px;
+  }
+
+  /* Finger-sized row buttons */
+  .mobile-cards > tbody > tr > td[data-cell='actions'] button {
+    min-width: 40px;
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
 @media print {
   @page {
     size: A4 landscape;

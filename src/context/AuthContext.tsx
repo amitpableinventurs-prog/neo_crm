@@ -26,6 +26,7 @@ import {
   subscribeCompanyDoc,
 } from '../services/crmService';
 import { recordAuthActivityEvent } from '../services/workforceService';
+import { applyDocumentFavicon } from '../lib/favicon';
 import type {
   BrandingAssets,
   Company,
@@ -68,20 +69,6 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-
-function applyDocumentFavicon(href: string): void {
-  let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-  if (!href) {
-    if (link) link.remove();
-    return;
-  }
-  if (!link) {
-    link = document.createElement('link');
-    link.rel = 'icon';
-    document.head.appendChild(link);
-  }
-  link.href = href;
-}
 
 async function resolveSessionDirectFromFirestore(
   firebaseUser: User

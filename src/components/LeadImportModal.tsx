@@ -610,8 +610,8 @@ export function LeadImportModal({
     <div className="fixed inset-0 z-50 bg-[#142A48]/50 flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white rounded-xl border border-slate-200 max-w-5xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
         {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 bg-[#F5F7FA]">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="relative shrink-0 px-4 sm:px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 bg-[#F5F7FA]">
+          <div className="flex items-center gap-3 min-w-0 pr-8 sm:pr-0">
             <div
               className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
               style={{ backgroundColor: 'var(--brand-primary)' }}
@@ -660,7 +660,7 @@ export function LeadImportModal({
               disabled={importing}
               onClick={onClose}
               aria-label="Close import modal"
-              className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg disabled:opacity-40"
+              className="absolute top-4 right-3 sm:static p-1.5 text-slate-400 hover:text-slate-700 rounded-lg disabled:opacity-40"
             >
               <X className="w-4 h-4" />
             </button>
@@ -669,7 +669,7 @@ export function LeadImportModal({
 
         {/* Stepper Bar (Wizard Tab) */}
         {activeTab === 'wizard' && (
-          <div className="px-6 py-2.5 border-b border-slate-200 bg-white overflow-x-auto">
+          <div className="shrink-0 px-4 sm:px-6 py-2.5 border-b border-slate-200 bg-white overflow-x-auto">
             <div className="flex items-center gap-2 min-w-max">
               {STEP_LABELS.map((item, idx) => {
                 const isDone = step > item.id;
@@ -697,7 +697,7 @@ export function LeadImportModal({
         )}
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
           {activeTab === 'history' ? (
             <div className="space-y-4">
               <div className="flex items-center justify-between">

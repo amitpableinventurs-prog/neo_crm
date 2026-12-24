@@ -897,7 +897,7 @@ export function LeadsView({
       {/* Search, Sort & Filter Toolbar */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-lg">
+          <div className="relative flex-1 max-w-lg lg:min-w-[280px]">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -918,7 +918,7 @@ export function LeadsView({
             )}
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 sm:flex-wrap">
             <button
               type="button"
               onClick={() => setFiltersOpen((v) => !v)}
@@ -932,13 +932,13 @@ export function LeadsView({
               <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
             </button>
 
-            <div className="inline-flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white">
+            <div className="order-first sm:order-none col-span-2 flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white min-w-0">
               <ArrowDownUp className="w-3.5 h-3.5 text-slate-400" />
               <select
                 aria-label="Sort leads by"
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as LeadSortField)}
-                className="text-xs text-slate-700 bg-transparent focus:outline-none"
+                className="text-xs text-slate-700 bg-transparent focus:outline-none min-w-0 flex-1"
               >
                 <option value="updatedAt">Last Updated</option>
                 <option value="createdAt">Created Date</option>
@@ -1330,8 +1330,8 @@ export function LeadsView({
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+          <div className="relative overflow-x-auto">
+            <table className="mobile-cards w-full text-left border-collapse">
               <thead>
                 <tr className="bg-[#F5F7FA] border-b border-slate-200 text-xs font-medium text-slate-500">
                   <th className="py-3 pl-4 pr-2 w-9">
@@ -1375,7 +1375,7 @@ export function LeadsView({
                         checked ? 'bg-blue-50/40' : ''
                       }`}
                     >
-                      <td className="py-3 pl-4 pr-2 align-top">
+                      <td data-cell="select" className="py-3 pl-4 pr-2 align-top">
                         <input
                           type="checkbox"
                           aria-label={`Select ${lead.fullName}`}
@@ -1384,7 +1384,7 @@ export function LeadsView({
                           className="mt-1 rounded border-slate-300"
                         />
                       </td>
-                      <td className="py-3 px-3 align-top">
+                      <td data-cell="title" className="py-3 px-3 align-top">
                         <button
                           type="button"
                           onClick={() => setDetailLeadId(lead.id)}
@@ -1427,7 +1427,7 @@ export function LeadsView({
                         </div>
                       </td>
 
-                      <td className="py-3 px-3 align-top">
+                      <td data-label="Temperature" className="py-3 px-3 align-top">
                         <div className="space-y-1.5">
                           <LeadTemperatureBadge temperature={temp} compact />
                           <select
@@ -1452,7 +1452,7 @@ export function LeadsView({
                         </div>
                       </td>
 
-                      <td className="py-3 px-3 align-top">
+                      <td data-label="Sales stage" className="py-3 px-3 align-top">
                         <select
                           aria-label={`Sales stage for ${lead.fullName}`}
                           disabled={readOnlyExec}
@@ -1471,7 +1471,7 @@ export function LeadsView({
                         <p className="text-[11px] text-slate-500 mt-1">{lead.source}</p>
                       </td>
 
-                      <td className="py-3 px-3 align-top">
+                      <td data-label="Executive" className="py-3 px-3 align-top">
                         {canAssignAndArchive ? (
                           <select
                             aria-label={`Assignee for ${lead.fullName}`}
@@ -1510,7 +1510,7 @@ export function LeadsView({
                         )}
                       </td>
 
-                      <td className="py-3 px-3 align-top text-right font-mono-num">
+                      <td data-label="Expected value" className="py-3 px-3 align-top text-right font-mono-num">
                         <p className="font-medium text-[#142A48]">
                           {formatCurrency(expectedVal, currency)}
                         </p>
@@ -1522,7 +1522,7 @@ export function LeadsView({
                         )}
                       </td>
 
-                      <td className="py-3 px-3 align-top font-mono-num whitespace-nowrap">
+                      <td data-label="Next follow-up" className="py-3 px-3 align-top font-mono-num whitespace-nowrap">
                         {lead.nextFollowUpAt ? (
                           <div>
                             <span
@@ -1548,7 +1548,7 @@ export function LeadsView({
                         )}
                       </td>
 
-                      <td className="py-3 pr-4 pl-3 align-top text-right whitespace-nowrap">
+                      <td data-cell="actions" className="py-3 pr-4 pl-3 align-top text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"

@@ -96,7 +96,7 @@ export function NotificationPanel({
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-[340px] sm:w-[390px] bg-white border border-slate-200 rounded-xl shadow-lg z-50 overflow-hidden">
+        <div className="fixed inset-x-3 top-[68px] sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-[390px] bg-white border border-slate-200 rounded-xl shadow-lg z-50 overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-[#F5F7FA]">
             <div>
               <h2 className="font-display text-sm font-semibold text-[#142A48]">
@@ -136,7 +136,7 @@ export function NotificationPanel({
             </div>
           </div>
 
-          <div className="max-h-[380px] overflow-y-auto divide-y divide-slate-100">
+          <div className="max-h-[min(380px,60dvh)] overflow-y-auto divide-y divide-slate-100">
             {alerts.length === 0 ? (
               <div className="p-8 text-center">
                 <Bell className="w-6 h-6 text-slate-300 mx-auto mb-2" />

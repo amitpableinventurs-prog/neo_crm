@@ -275,7 +275,7 @@ export function LayoutShell({
       {/* Mobile Drawer Overlay */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 md:hidden print:hidden flex">
-          <div className="w-64 h-full shadow-xl">{sidebarContent(true)}</div>
+          <div className="w-72 max-w-[85vw] h-full shadow-xl">{sidebarContent(true)}</div>
           <div
             className="flex-1 bg-slate-900/45"
             onClick={() => setMobileOpen(false)}
@@ -340,7 +340,7 @@ export function LayoutShell({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 md:pb-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 md:pb-8 max-w-[1440px] w-full mx-auto max-md:pb-[calc(6rem+env(safe-area-inset-bottom))]">
           {children}
         </main>
       </div>
@@ -348,7 +348,7 @@ export function LayoutShell({
       {/* Mobile-First Bottom Navigation (Home, Leads, Visits, Attendance, Profile) */}
       <nav
         aria-label="Mobile quick navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 print:hidden"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 print:hidden pb-[env(safe-area-inset-bottom)]"
       >
         <div className="grid grid-cols-5 h-16">
           {mobileBottomItems.map((item) => {

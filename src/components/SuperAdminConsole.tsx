@@ -517,32 +517,36 @@ export function SuperAdminConsole() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {membership && activeMemberCompany && activeMemberCompany.status === 'active' && (
               <button
                 type="button"
                 onClick={() => setActiveMode('workspace')}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#142A48] bg-[#D4AF37] rounded-lg hover:bg-[#e1be4d] transition-colors whitespace-nowrap"
               >
-                <span>Open {activeMemberCompany.name}</span>
+                <span>
+                  Open<span className="hidden md:inline"> {activeMemberCompany.name}</span>
+                </span>
                 <ArrowUpRight className="w-3.5 h-3.5" />
               </button>
             )}
             <button
               type="button"
               onClick={() => setShowChangePassword(true)}
+              aria-label="Change Password"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 hover:text-white bg-white/10 rounded-lg transition-colors whitespace-nowrap"
             >
               <KeyRoundIcon className="w-3.5 h-3.5" />
-              <span>Change Password</span>
+              <span className="hidden md:inline">Change Password</span>
             </button>
             <button
               type="button"
               onClick={signOutUser}
+              aria-label="Sign Out"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 hover:text-white bg-white/10 rounded-lg transition-colors whitespace-nowrap"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Sign Out</span>
+              <span className="hidden md:inline">Sign Out</span>
             </button>
           </div>
         </div>

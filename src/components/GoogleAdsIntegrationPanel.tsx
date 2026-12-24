@@ -715,7 +715,7 @@ export function GoogleAdsIntegrationPanel({
                 type="text"
                 readOnly
                 value={webhookUrl || 'Click "Generate Webhook URL & Key" to create your tenant endpoint'}
-                className="flex-1 px-3 py-2 text-xs font-mono-num bg-[#F5F7FA] border border-slate-200 rounded-lg text-slate-700"
+                className="flex-1 min-w-0 px-3 py-2 text-xs font-mono-num bg-[#F5F7FA] border border-slate-200 rounded-lg text-slate-700"
               />
               <button
                 type="button"
@@ -749,7 +749,7 @@ export function GoogleAdsIntegrationPanel({
                   type="text"
                   readOnly
                   value={oneTimeWebhookKey}
-                  className="flex-1 px-3 py-2 text-xs font-mono-num bg-white border border-amber-300 rounded-lg text-[#142A48]"
+                  className="flex-1 min-w-0 px-3 py-2 text-xs font-mono-num bg-white border border-amber-300 rounded-lg text-[#142A48]"
                 />
                 <button
                   type="button"

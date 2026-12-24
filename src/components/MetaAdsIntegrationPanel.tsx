@@ -1459,7 +1459,7 @@ export function MetaAdsIntegrationPanel({
                     type="text"
                     readOnly
                     value={oauthRedirectUri}
-                    className="flex-1 px-3 py-2 font-mono-num text-[11px] bg-[#F5F7FA] border border-slate-200 rounded-lg text-slate-700"
+                    className="flex-1 min-w-0 px-3 py-2 font-mono-num text-[11px] bg-[#F5F7FA] border border-slate-200 rounded-lg text-slate-700"
                   />
                   <button
                     type="button"
@@ -1481,7 +1481,7 @@ export function MetaAdsIntegrationPanel({
                     type="text"
                     readOnly
                     value={webhookCallbackUrl}
-                    className="flex-1 px-3 py-2 font-mono-num text-[11px] bg-[#F5F7FA] border border-slate-200 rounded-lg text-slate-700"
+                    className="flex-1 min-w-0 px-3 py-2 font-mono-num text-[11px] bg-[#F5F7FA] border border-slate-200 rounded-lg text-slate-700"
                   />
                   <button
                     type="button"
@@ -1560,13 +1560,13 @@ export function MetaAdsIntegrationPanel({
             <label className="block text-xs font-semibold text-[#142A48]">
               1. Facebook Page Selection (Tenant Binding)
             </label>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
               <select
                 aria-label="Select authorized Facebook Page"
                 disabled={!isAdmin || (serverStatus?.availablePages.length || 0) === 0}
                 value={selectedPageId}
                 onChange={(e) => setSelectedPageId(e.target.value)}
-                className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white disabled:bg-slate-50"
+                className="sm:flex-1 min-w-0 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white disabled:bg-slate-50"
               >
                 <option value="">
                   {(serverStatus?.availablePages.length || 0) === 0

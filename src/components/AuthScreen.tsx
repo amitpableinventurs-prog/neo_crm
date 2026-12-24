@@ -24,21 +24,8 @@ import {
   fetchCompanyLeadsOnce,
   fetchPublicBranding,
 } from '../services/crmService';
+import { applyDocumentFavicon } from '../lib/favicon';
 import type { CompanyInvite, PublicBranding } from '../types/crm';
-
-function setLoginFavicon(href: string): void {
-  let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-  if (!href) {
-    if (link) link.remove();
-    return;
-  }
-  if (!link) {
-    link = document.createElement('link');
-    link.rel = 'icon';
-    document.head.appendChild(link);
-  }
-  link.href = href;
-}
 
 export function AuthScreen() {
   const { signInWithEmail, signUpWithEmail } = useAuth();
@@ -103,10 +90,10 @@ export function AuthScreen() {
   useEffect(() => {
     if (companyBrand) {
       document.title = `Sign In — ${companyBrand.name}`;
-      setLoginFavicon(resolvedBrandFavicon);
+      applyDocumentFavicon(resolvedBrandFavicon);
     } else {
       document.title = 'Neonage CRM — Sign In';
-      setLoginFavicon('');
+      applyDocumentFavicon('');
     }
   }, [companyBrand, resolvedBrandFavicon]);
 

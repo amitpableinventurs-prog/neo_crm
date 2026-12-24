@@ -550,7 +550,7 @@ export function SettingsView({
             onSubmit={handleSave}
             className="bg-white border border-slate-200 rounded-xl p-6 space-y-6"
           >
-        <div className="pb-4 border-b border-slate-200 flex items-center justify-between gap-4">
+        <div className="pb-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
           <div>
             <h2 className="font-display text-base font-semibold text-[#142A48]">
               Company Profile & White-Label Branding
